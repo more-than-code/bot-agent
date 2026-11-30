@@ -12,3 +12,7 @@ __pycache__/
 /.agents/skills/*
 !/.agents/skills/bot-agent-root-helper/
 /dist/
+
+# Personal Claude Code files: never committed
+/CLAUDE.local.md
+/.claude/settings.local.json
