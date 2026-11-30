@@ -3,14 +3,14 @@
   "registry": {
     "name": "skill-forge",
     "version": "1.4.0",
-    "commit": "00380e2bc1c77babbef24d149cfca73060f8639c",
-    "lockIntegrity": "sha256-RjpX96HOgVbAPJ4pMtuiTGtibf4VnTWo61Uzkj90k/c="
+    "commit": "69443ef02bee87a3b0558079ccaecaff6d31eae9",
+    "lockIntegrity": "sha256-W8b7AL9guWaOyZ4oSorfncj3VbvLv2GnVzn58ZlOFac="
   },
   "skills": {
-    "api-contracts": {
-      "version": "0.1.0",
-      "integrity": "sha256-49RjFOkIjO4LhrwrHrXWJbjZXGYh/zdk/Gi2Hpo4TqY=",
-      "source": "registry"
+    "bot-agent-root-helper": {
+      "path": ".agents/skills/bot-agent-root-helper",
+      "integrity": "sha256-CKILokULEgY4vJuTUi/wlPy1kRG60Khrnx2W6IlYmY4=",
+      "source": "local"
     },
     "code-quality": {
       "version": "0.1.1",
@@ -18,8 +18,13 @@
       "source": "registry"
     },
     "coding-discipline": {
-      "version": "0.3.1",
-      "integrity": "sha256-jS3r/aYrv7m5msRqm8PkAZqwyuVXNNTrNfMRiK1zMBg=",
+      "version": "0.3.3",
+      "integrity": "sha256-Bxz9mIokn4iY/Qur5VlKmimAqmFVf4CV/+6n69gxkQw=",
+      "source": "registry"
+    },
+    "contract-change": {
+      "version": "0.1.0",
+      "integrity": "sha256-mcaa06exEtWbIMEXcy6wWgHNMCmffHPkvZfxHOgzP3Y=",
       "source": "registry"
     },
     "security-baseline": {
