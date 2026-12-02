@@ -81,7 +81,7 @@ func TestImageSequences(t *testing.T) {
 		if clock.sleeps() != 0 {
 			t.Fatalf("sleeps %d", clock.sleeps())
 		}
-		verbOrder(t, h, images.VerbPull, images.VerbStatus, images.VerbDeploy, images.VerbStatus, images.VerbRollback, images.VerbLogs, images.VerbStatus)
+		verbOrder(t, h, images.VerbPull, images.VerbStatus, images.VerbDeploy, images.VerbStatus, images.VerbLogs, images.VerbRollback, images.VerbStatus)
 	})
 
 	t.Run("exited rolls back", func(t *testing.T) {
@@ -107,7 +107,7 @@ func TestImageSequences(t *testing.T) {
 		if dig(m) != imgDigest || clock.sleeps() != 0 {
 			t.Fatalf("%v sleeps %d", m, clock.sleeps())
 		}
-		verbOrder(t, h, images.VerbPull, images.VerbStatus, images.VerbDeploy, images.VerbStatus, images.VerbRollback, images.VerbLogs)
+		verbOrder(t, h, images.VerbPull, images.VerbStatus, images.VerbDeploy, images.VerbStatus, images.VerbLogs, images.VerbRollback)
 	})
 
 	t.Run("pull unavailable", func(t *testing.T) {
@@ -853,6 +853,7 @@ type imageSeq struct {
 	rollback       string
 	stopErr        bool
 	logs           []string
+	prevLogs       []string
 	linesReq       int
 	waitErr        bool
 	waitCode       string
@@ -949,6 +950,10 @@ func (s *imageSeq) call(verb string, body []byte) ([]byte, error) {
 		s.logReqs = append(s.logReqs, req)
 		s.linesReq = req.Lines
 		lines := s.logs
+		if s.rollbackStarts > 0 && s.rollback == "" && s.prevLogs != nil {
+			// After a rollback the entry's name is the previous container.
+			lines = s.prevLogs
+		}
 		if lines == nil {
 			lines = []string{}
 		}
@@ -1258,4 +1263,31 @@ func writeImageRunner(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return path
+}
+
+// A rolled-back deploy reports the failed container's log, read before
+// the rollback put the previous container back on the entry's name.
+func TestRollbackReportsFailedContainerLog(t *testing.T) {
+	for _, tc := range []struct {
+		name, rollback, outcome string
+	}{
+		{"rolled back", "", "rolled_back"},
+		{"rollback failed", "conflict", "rollback_failed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, _, _, seq := imageRun(t)
+			seq.pre = runningStatus(0)
+			seq.preHash = strings.Repeat("ab", 32)
+			seq.post = exitedStatus(1)
+			seq.rollback = tc.rollback
+			seq.logs = []string{"new: migration failed"}
+			seq.prevLogs = []string{"old: still serving"}
+			res := mustImage(t, a, "image_deploy", serviceSpec(false, 5, 3031), 120)
+			assertDeploy(t, res, tc.outcome, "failed")
+			raw := string(marshalPayload(t, res.Payload))
+			if !strings.Contains(raw, "new: migration failed") || strings.Contains(raw, "old: still serving") {
+				t.Fatalf("lines %s", raw)
+			}
+		})
+	}
 }
