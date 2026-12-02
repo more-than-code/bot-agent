@@ -306,8 +306,11 @@ func (a *agent) deployService(ctx context.Context, task protocol.Task, req tasks
 		a.stopContainer(ctx, req.Project, req.Entry)
 		return a.failedAfterWait(ctx, task, req, digest, w.last, w.why, ex, secrets)
 	}
-	rcode, rerr := a.rollbackContainer(ctx, req.Project, req.Entry)
+	// Read the failed container's log before the rollback: the rollback
+	// puts the previous container on the entry's name and removes the
+	// failed one, so a tail read after it shows the old version's log.
 	lines := a.tailImage(ctx, req.Project, req.Entry, ex, secrets)
+	rcode, rerr := a.rollbackContainer(ctx, req.Project, req.Entry)
 	last := w.last
 	if rerr != nil || rcode != "" {
 		return a.deployResultWhy(task, "rollback_failed", digest, nil, last, lines, w.why, ex)
