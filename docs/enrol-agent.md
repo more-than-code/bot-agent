@@ -44,6 +44,18 @@ The steps use option 1, `ssh <host> '<command>'`. With option 2, drop the `ssh <
      tar -xzf bot-agent-v$V.tar.gz && cd bot-agent-v$V && sha256sum -c SHA256SUMS && cmp SHA256SUMS ../SHA256SUMS"
    ```
    Every checked line must end in `OK`. Stop if any does not. The tarball holds both architectures; `install.sh` picks the right one.
+
+   If the host cannot download from github.com (for example `curl: (18)` or `curl: (28)` on the tarball), download both files where you run, copy them to the host and check them there. This works with options 1 and 3; with options 2 and 4, ask the user to copy the files over.
+   ```bash
+   mkdir -p bot-agent-dl && cd bot-agent-dl && \
+     curl -fsSLO https://github.com/more-than-code/bot-agent/releases/download/v$V/bot-agent-v$V.tar.gz && \
+     curl -fsSLO https://github.com/more-than-code/bot-agent/releases/download/v$V/SHA256SUMS
+   ssh <host> 'mkdir -p ~/bot-agent-install'
+   scp bot-agent-v$V.tar.gz SHA256SUMS <host>:bot-agent-install/
+   ssh <host> "set -e; cd ~/bot-agent-install && \
+     tar -xzf bot-agent-v$V.tar.gz && cd bot-agent-v$V && sha256sum -c SHA256SUMS && cmp SHA256SUMS ../SHA256SUMS"
+   ```
+   The check on the host is the same, so the same rule applies: every line `OK`, or stop.
 4. **Choose the install command** with the user.
    - **Catalog images only.** Ask the user for the project slug and the image patterns, for example `docker.io/library/*` or `ghcr.io/<owner>/*`. Use one `--project`, and `--image '<pattern>'` for each pattern the user named, each in single quotes, exactly as given. Slugs are lowercase letters, digits and dashes; patterns are lowercase letters, digits and `. _ / * : -`, and a `*` is one whole path component. The installer refuses anything else and writes `/etc/bot-agent/runner.toml` itself; do not write that file.
      ```bash
@@ -76,7 +88,7 @@ The steps use option 1, `ssh <host> '<command>'`. With option 2, drop the `ssh <
    - If the agent offers to run the enrol command for them, refuse.
 7. **Verify and finish** when the user says enrol finished:
    1. `ssh <host> 'sudo systemctl is-active bot-agent bot-agent-runner.socket'` prints `active` once per unit (only `bot-agent` without `--runner`). With the Deploybot MCP server, `list_hosts` for the project shows the host online; otherwise ask the user to check the Hosts tab.
-   2. Offer to remove the download: `ssh <host> 'rm -rf ~/bot-agent-install'`. Run it only when the user agrees; it is not needed after enrol.
+   2. Offer to remove the download: `ssh <host> 'rm -rf ~/bot-agent-install'`. Run it only when the user agrees; it is not needed after enrol. If step 3 used the fallback, also remove your local `bot-agent-dl` folder.
    3. Upgrades from Deploybot are off on a new host: the installer never turns them on. If the user wants org admins to upgrade this agent from the console or MCP (as on their other hosts), they need one root-owned line in `runner.toml`, which needs `--runner`. Show the user these commands and run them only when they agree (or give them to the user to run):
       ```bash
       ssh <host> "sudo grep -q '^agent_upgrade' /etc/bot-agent/runner.toml || echo 'agent_upgrade = true' | sudo tee -a /etc/bot-agent/runner.toml >/dev/null; sudo bot-agent policy check /etc/bot-agent/runner.toml && sudo systemctl restart bot-agent"
