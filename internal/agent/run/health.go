@@ -34,6 +34,7 @@ func (a *agent) apply(cfg protocol.Config, services []protocol.Discovered) {
 	a.configured = append([]protocol.HealthCheck(nil), clamped.HealthChecks...)
 	a.mu.Lock()
 	a.dockerHealth = clamped.DockerHealth
+	a.autoLines = cfg.AutoActionLines
 	if !a.dockerHealth {
 		a.dockerPending = nil
 	}

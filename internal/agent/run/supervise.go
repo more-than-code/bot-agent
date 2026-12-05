@@ -4,13 +4,16 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/more-than-code/bot-agent/internal/agent/images"
 	"github.com/more-than-code/bot-agent/internal/agent/protocol"
+	"github.com/more-than-code/bot-agent/internal/agent/redact"
 )
 
 // Health failure supervisor (agent-protocol v1.9 item 4).
@@ -299,6 +302,9 @@ func (a *agent) superviseEntry(ctx context.Context, it images.ContainerInfo, ite
 		return
 	}
 	name := strings.TrimPrefix(it.Name, "/")
+	// v1.29 item 1: the unhealthy container's tail, read before a restart
+	// or rollback replaces or removes it.
+	lines := a.autoTail(ctx, project, entry)
 	result := "ok"
 	var digest *string
 	if action == autoActionGave {
@@ -320,11 +326,63 @@ func (a *agent) superviseEntry(ctx context.Context, it images.ContainerInfo, ite
 	if dropped := a.autoq.add(protocol.AutoAction{
 		V: protocol.Version, Type: "auto_action", ID: uuid.NewString(),
 		T: protocol.FormatTime(now), Project: project, Entry: entry, Container: name,
-		Action: action, Reason: reason, Result: result, Digest: digest,
+		Action: action, Reason: reason, Result: result, Digest: digest, Lines: lines,
 	}); dropped != "" {
 		a.opt.Log.Printf("bot-agent: drop unacked auto_action id=%s", quoteLog(dropped))
 	}
 	a.opt.Log.Printf("bot-agent: auto_action action=%s project=%s entry=%s result=%s", quoteLog(action), quoteLog(project), quoteLog(entry), quoteLog(result))
+}
+
+// autoTail is the v1.29 item 1 read: the entry's current container's last
+// 50 lines, or nil while config.auto_action_lines is off or when the read
+// fails. The supervisor holds no task, so only the helper's own redaction
+// (v1.0.1 patterns and the host's env-file values) applies; the API
+// redacts the project's secret values before storing. Lines are cut to the
+// v1.29 caps, newest kept.
+func (a *agent) autoTail(ctx context.Context, project, entry string) []string {
+	if !a.autoLinesOn() {
+		return nil
+	}
+	cctx, cancel := context.WithTimeout(ctx, actionStatusTimeout)
+	defer cancel()
+	return capAutoLines(a.tailImage(cctx, project, entry, redact.Exact{}, logSecrets{}))
+}
+
+func (a *agent) autoLinesOn() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.autoLines
+}
+
+// capAutoLines keeps the newest lines within the v1.29 caps: at most 50,
+// each at most 2048 bytes (cut on a rune boundary), 16 KiB in all. nil
+// for none.
+func capAutoLines(in []string) []string {
+	if len(in) > protocol.MaxAutoLines {
+		in = in[len(in)-protocol.MaxAutoLines:]
+	}
+	out := make([]string, 0, len(in))
+	total := 0
+	for i := len(in) - 1; i >= 0; i-- {
+		s := strings.ToValidUTF8(in[i], "")
+		if len(s) > protocol.MaxAutoLineBytes {
+			cut := protocol.MaxAutoLineBytes
+			for cut > 0 && !utf8.RuneStart(s[cut]) {
+				cut--
+			}
+			s = s[:cut]
+		}
+		if total+len(s) > protocol.MaxAutoBytes {
+			break
+		}
+		total += len(s)
+		out = append(out, s)
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	slices.Reverse(out)
+	return out
 }
 
 // autoAct runs one restart or rollback. A failed helper call is result
@@ -429,9 +487,15 @@ func (q *autoQueue) list() []protocol.AutoAction {
 // sendAuto sends every queued frame this connection has not sent yet.
 // sent is per connection, so a reconnect resends everything unacked.
 func (a *agent) sendAuto(ctx context.Context, w *writer, sent map[string]bool) error {
+	lines := a.autoLinesOn()
 	for _, f := range a.autoq.list() {
 		if sent[f.ID] {
 			continue
+		}
+		// A server that no longer enables lines (rolled back) refuses
+		// a frame with them, so they are left out.
+		if !lines {
+			f.Lines = nil
 		}
 		if err := w.Send(ctx, f); err != nil {
 			return err
