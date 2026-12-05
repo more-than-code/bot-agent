@@ -91,6 +91,10 @@ The steps use option 1, `ssh <host> '<command>'`. With option 2, drop the `ssh <
    2. Offer to remove the download: `ssh <host> 'rm -rf ~/bot-agent-install'`. Run it only when the user agrees; it is not needed after enrol. If step 3 used the fallback, also remove your local `bot-agent-dl` folder.
    3. Upgrades from Deploybot are off on a new host: the installer never turns them on. If the user wants org admins to upgrade this agent from the console or MCP (as on their other hosts), they need one root-owned line in `runner.toml`, which needs `--runner`. Show the user these commands and run them only when they agree (or give them to the user to run):
       ```bash
-      ssh <host> "sudo grep -q '^agent_upgrade' /etc/bot-agent/runner.toml || echo 'agent_upgrade = true' | sudo tee -a /etc/bot-agent/runner.toml >/dev/null; sudo bot-agent policy check /etc/bot-agent/runner.toml && sudo systemctl restart bot-agent"
+      ssh <host> "sudo grep -E '^[[:space:]]*agent_upgrade[[:space:]]*=' /etc/bot-agent/runner.toml"
       ```
-      `policy check` must print `valid` and `agent_upgrade=true`; if the file already had an `agent_upgrade` line, show it to the user instead of changing it. Details, including the outbound HTTPS the host needs: [Upgrades from Deploybot](https://github.com/more-than-code/bot-agent/blob/main/docs/install.md#upgrades-from-deploybot).
+      If that prints a line, the file already sets it: show the line to the user and change nothing. Otherwise:
+      ```bash
+      ssh <host> "printf '\nagent_upgrade = true\n' | sudo tee -a /etc/bot-agent/runner.toml >/dev/null && sudo bot-agent policy check /etc/bot-agent/runner.toml && sudo systemctl restart bot-agent"
+      ```
+      `policy check` must print `valid` and `agent_upgrade=true`. Details, including the outbound HTTPS the host needs: [Upgrades from Deploybot](https://github.com/more-than-code/bot-agent/blob/main/docs/install.md#upgrades-from-deploybot).
