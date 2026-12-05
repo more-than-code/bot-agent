@@ -61,6 +61,18 @@ Follow them in order. Stop where it says stop. Run each command on the host. The
      tar -xzf bot-agent-v$V.tar.gz && cd bot-agent-v$V && sha256sum -c SHA256SUMS && cmp SHA256SUMS ../SHA256SUMS"
    ```
    Every checked line must end in `OK`. Stop if any line does not.
+
+   If the host cannot download from github.com (for example `curl: (18)` or `curl: (28)` on the tarball), download both files where you run, copy them to the host and check them there. This works with options 1 and 3; with options 2 and 4, ask the user to copy the files over.
+   ```bash
+   mkdir -p bot-agent-dl && cd bot-agent-dl && \
+     curl -fsSLO https://github.com/more-than-code/bot-agent/releases/download/v$V/bot-agent-v$V.tar.gz && \
+     curl -fsSLO https://github.com/more-than-code/bot-agent/releases/download/v$V/SHA256SUMS
+   ssh <host> 'mkdir -p ~/bot-agent-install'
+   scp bot-agent-v$V.tar.gz SHA256SUMS <host>:bot-agent-install/
+   ssh <host> "set -e; cd ~/bot-agent-install && \
+     tar -xzf bot-agent-v$V.tar.gz && cd bot-agent-v$V && sha256sum -c SHA256SUMS && cmp SHA256SUMS ../SHA256SUMS"
+   ```
+   The check on the host is the same, so the same rule applies: every line `OK`, or stop.
 4. Choose the install command. The policy flags and the `next:` line need bundle v0.2.7 or later.
    - **Host runs catalog images only.** Ask the user for the project slug and the image patterns, for example `docker.io/library/*` or `ghcr.io/<owner>/*`. Follow the [Review the host policy](#review-the-host-policy) rules: one `--project`, and `--image` only for the registries the user named. Repeat `--image '<pattern>'` for each pattern, and keep each one in single quotes. Pass the slug and patterns exactly as the user gave them; they must match the rules in that section (lowercase letters, digits and `. _ / * : -`), and the installer refuses anything else. The installer writes `/etc/bot-agent/runner.toml` itself; do not write that file.
      ```bash
