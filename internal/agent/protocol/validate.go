@@ -120,6 +120,13 @@ func ValidateAgent(raw []byte) error {
 	}
 }
 
+// The v1.29 item 3 caps on auto_action lines; the API refuses more.
+const (
+	MaxAutoLines     = 50
+	MaxAutoLineBytes = 2048
+	MaxAutoBytes     = 16 * 1024
+)
+
 // checkAutoAction is agent-protocol v1.9 item 5.
 func checkAutoAction(f AutoAction) error {
 	if !uuidRE.MatchString(f.ID) {
@@ -144,6 +151,14 @@ func checkAutoAction(f AutoAction) error {
 	}
 	if f.Digest != nil && !digestRE.MatchString(*f.Digest) {
 		return fmt.Errorf("auto_action digest")
+	}
+	if len(f.Lines) > MaxAutoLines {
+		return fmt.Errorf("auto_action lines")
+	}
+	for _, line := range f.Lines {
+		if len(line) > MaxAutoLineBytes || !utf8.ValidString(line) {
+			return fmt.Errorf("auto_action lines")
+		}
 	}
 	return nil
 }

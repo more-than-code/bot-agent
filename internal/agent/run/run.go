@@ -310,12 +310,15 @@ type agent struct {
 	// only while it is true. dockerPending is drained into the next metrics batch.
 	dockerHealth  bool
 	dockerPending []protocol.Sample
-	pending       pendingTasks
-	inflight      inflight
-	taskSlots     chan struct{}
-	taskMu        sync.Mutex
-	taskRunning   int
-	taskWaiting   int
+	// autoLines is config.auto_action_lines (v1.29 item 4): auto_action
+	// frames carry the log tail only while it is true.
+	autoLines   bool
+	pending     pendingTasks
+	inflight    inflight
+	taskSlots   chan struct{}
+	taskMu      sync.Mutex
+	taskRunning int
+	taskWaiting int
 	// entries is the per-entry image lock; super and autoq are the v1.9
 	// health supervisor state and its unacked auto_action frames.
 	entries entryLocks

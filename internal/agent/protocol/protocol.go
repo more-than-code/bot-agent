@@ -148,6 +148,12 @@ type Programs struct {
 	// before api-v1 v1.63 refuses a programs object with this key, so the
 	// API is released first.
 	ImageHealthcheckPolicy bool `json:"image_healthcheck_policy,omitempty"`
+	// AutoActionLines is the v1.29 item 4 flag: this agent sends the
+	// unhealthy container's log tail on auto_action when
+	// config.auto_action_lines is set. This agent always sets it. An API
+	// before api-v1 v1.68 refuses a programs object with this key, so the
+	// API is released first.
+	AutoActionLines bool `json:"auto_action_lines,omitempty"`
 	// ConsolePolicy is the v1.22 opt-in: true only when the policy is valid
 	// and console_policy = true. Sent only when true, so an older API never
 	// sees it.
@@ -247,6 +253,9 @@ type Config struct {
 	HealthChecks       []HealthCheck `json:"health_checks"`
 	// DockerHealth gates Docker health samples. Absent is false.
 	DockerHealth bool `json:"docker_health"`
+	// AutoActionLines lets auto_action carry lines (v1.29 item 4). The
+	// server sends it only to a host that advertised it. Absent is false.
+	AutoActionLines bool `json:"auto_action_lines,omitempty"`
 }
 
 // Enroll is the first frame on an unauthenticated connection.
@@ -430,6 +439,10 @@ type AutoAction struct {
 	Reason    string  `json:"reason"`
 	Result    string  `json:"result"`
 	Digest    *string `json:"digest"`
+	// Lines is the v1.29 log tail of the container the agent acted on, read
+	// before the action: at most 50 lines, each at most 2048 bytes, sent
+	// only while config.auto_action_lines is set.
+	Lines []string `json:"lines,omitempty"`
 }
 
 // AutoActionAck stops resending an auto_action.
