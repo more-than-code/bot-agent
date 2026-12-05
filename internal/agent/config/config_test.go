@@ -231,8 +231,67 @@ func clearEnv(t *testing.T) {
 		"BOT_AGENT_SERVER_URL", "BOT_AGENT_JOIN_TOKEN", "BOT_AGENT_HOST_ID",
 		"BOT_AGENT_CREDENTIAL_ID", "BOT_AGENT_CREDENTIAL", "BOT_AGENT_HOSTNAME",
 		"BOT_AGENT_ALWAYS_ON", "BOT_AGENT_INSECURE_DEV", "BOT_AGENT_STATE_DIR",
-		"BOT_AGENT_ENV_FILE",
+		"BOT_AGENT_ENV_FILE", "BOT_AGENT_ENROLL_REQUEST",
 	} {
 		t.Setenv(k, "")
+	}
+}
+
+// TestInitApprove: init --approve writes a fresh 43-character request
+// secret and no token, reads no stdin, refuses --join-token-stdin with it
+// and an env file with a credential; enrolment removes the secret (v1.30).
+func TestInitApprove(t *testing.T) {
+	clearEnv(t)
+	path := filepath.Join(t.TempDir(), "env")
+	args := []string{"--server", "wss://example.invalid", "--approve", "--env-file", path}
+	if err := initFrom(args, nil); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !enrollRequestRE.MatchString(cfg.EnrollRequest) || cfg.JoinToken != "" || cfg.ServerURL != "wss://example.invalid/agent/v1/ws" {
+		t.Fatalf("%+v", cfg)
+	}
+	if err := cfg.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	first := cfg.EnrollRequest
+	if err := initFrom(args, nil); err != nil {
+		t.Fatal(err)
+	}
+	if again, _ := Load(path); again.EnrollRequest == first {
+		t.Fatal("request secret reused")
+	}
+	for _, bad := range [][]string{
+		{"--server", "wss://h", "--approve", "--join-token-stdin", "--env-file", path},
+		{"--server", "wss://h", "--approve=1", "--env-file", path},
+		{"--approve", "--env-file", path},
+	} {
+		if err := initFrom(bad, strings.NewReader("join-token-test-value\n")); err == nil {
+			t.Fatalf("%v accepted", bad)
+		}
+	}
+	cfg, _ = Load(path)
+	sec := cfg.EnrollRequest
+	if err := cfg.PersistEnrolled("11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", strings.Repeat("c", 43)); err != nil {
+		t.Fatal(err)
+	}
+	body, _ := os.ReadFile(path)
+	if strings.Contains(string(body), "ENROLL_REQUEST") || strings.Contains(string(body), sec) {
+		t.Fatal("request secret still on disk")
+	}
+	if err := initFrom(args, nil); err == nil || !strings.Contains(err.Error(), "credential") {
+		t.Fatalf("init over a credential: %v", err)
+	}
+	// Validate: both first secrets, or a malformed request, are refused.
+	both := Config{ServerURL: "wss://h/agent/v1/ws", StateDir: "/var/lib/bot-agent", JoinToken: "join-token-test-value", EnrollRequest: sec}
+	if err := both.Validate(); err == nil {
+		t.Fatal("both accepted")
+	}
+	short := Config{ServerURL: "wss://h/agent/v1/ws", StateDir: "/var/lib/bot-agent", EnrollRequest: "short"}
+	if err := short.Validate(); err == nil || strings.Contains(err.Error(), "short") {
+		t.Fatalf("short: %v", err)
 	}
 }

@@ -4,6 +4,8 @@ package config
 import (
 	"bufio"
 	"bytes"
+	"crypto/rand"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -21,6 +23,7 @@ const (
 
 	keyURL      = "BOT_AGENT_SERVER_URL"
 	keyJoin     = "BOT_AGENT_JOIN_TOKEN"
+	keyEnrollRq = "BOT_AGENT_ENROLL_REQUEST"
 	keyHost     = "BOT_AGENT_HOST_ID"
 	keyCredID   = "BOT_AGENT_CREDENTIAL_ID"
 	keyCred     = "BOT_AGENT_CREDENTIAL"
@@ -34,16 +37,19 @@ const (
 // Config is the effective runtime configuration. The disk fields are the
 // on-disk file and are not overwritten by process-environment overlays.
 type Config struct {
-	Path         string
-	ServerURL    string
-	JoinToken    string
-	HostID       string
-	CredentialID string
-	Credential   string
-	Hostname     string
-	AlwaysOn     bool
-	InsecureDev  bool
-	StateDir     string
+	Path      string
+	ServerURL string
+	JoinToken string
+	// EnrollRequest is the v1.30 request secret of a host waiting for
+	// approval in the console. Never logged.
+	EnrollRequest string
+	HostID        string
+	CredentialID  string
+	Credential    string
+	Hostname      string
+	AlwaysOn      bool
+	InsecureDev   bool
+	StateDir      string
 
 	disk      map[string]string
 	diskOrder []string
@@ -76,17 +82,18 @@ func Load(path string) (Config, error) {
 	eff := copyMap(disk)
 	overlayEnv(eff)
 	cfg := Config{
-		Path:         path,
-		ServerURL:    eff[keyURL],
-		JoinToken:    eff[keyJoin],
-		HostID:       eff[keyHost],
-		CredentialID: eff[keyCredID],
-		Credential:   eff[keyCred],
-		Hostname:     eff[keyHostname],
-		AlwaysOn:     true,
-		StateDir:     eff[keyState],
-		disk:         disk,
-		diskOrder:    order,
+		Path:          path,
+		ServerURL:     eff[keyURL],
+		JoinToken:     eff[keyJoin],
+		EnrollRequest: eff[keyEnrollRq],
+		HostID:        eff[keyHost],
+		CredentialID:  eff[keyCredID],
+		Credential:    eff[keyCred],
+		Hostname:      eff[keyHostname],
+		AlwaysOn:      true,
+		StateDir:      eff[keyState],
+		disk:          disk,
+		diskOrder:     order,
 	}
 	if cfg.StateDir == "" {
 		cfg.StateDir = DefaultStateDir
@@ -132,6 +139,15 @@ func (c Config) Validate() error {
 		}
 		return nil
 	}
+	if c.JoinToken != "" && c.EnrollRequest != "" {
+		return errors.New("env file has both a join token and an enrol request")
+	}
+	if c.EnrollRequest != "" {
+		if !enrollRequestRE.MatchString(c.EnrollRequest) {
+			return errors.New("enrol request is not usable")
+		}
+		return nil
+	}
 	if c.JoinToken == "" {
 		return errors.New("missing credentials")
 	}
@@ -146,9 +162,10 @@ func (c Config) HasCredential() bool {
 	return c.Credential != "" && c.HostID != "" && c.CredentialID != ""
 }
 
-// DiskHasJoin reports a join token still stored in the env file.
+// DiskHasJoin reports a join token or an enrol request still stored in
+// the env file.
 func (c Config) DiskHasJoin() bool {
-	return c.disk[keyJoin] != ""
+	return c.disk[keyJoin] != "" || c.disk[keyEnrollRq] != ""
 }
 
 // completeServerURL appends /agent/v1/ws when the URL path is empty or "/".
@@ -224,7 +241,7 @@ func Init(args []string) error {
 }
 
 func initFrom(args []string, in io.Reader) error {
-	server, path, err := parseInitArgs(args)
+	server, path, approve, err := parseInitArgs(args)
 	if err != nil {
 		return err
 	}
@@ -242,6 +259,15 @@ func initFrom(args []string, in io.Reader) error {
 	server = completeServerURL(server)
 	if err := ValidateServerURL(server, insecure); err != nil {
 		return err
+	}
+	if approve {
+		// v1.30: the host's own request secret, never printed. The person
+		// approves the request from the link the agent logs.
+		var b [32]byte
+		if _, err := rand.Read(b[:]); err != nil {
+			return errors.New("cannot make an enrol request")
+		}
+		return writeInitial(path, server, keyEnrollRq, base64.RawURLEncoding.EncodeToString(b[:]))
 	}
 	token, err := readJoinToken(in)
 	if err != nil {
@@ -271,6 +297,12 @@ func joinTokenOK(v string) bool {
 
 // WriteInitial creates or replaces path when it has no credential.
 func WriteInitial(path, server, token string) error {
+	return writeInitial(path, server, keyJoin, token)
+}
+
+// writeInitial writes the server URL and one first secret: a join token
+// or an enrol request.
+func writeInitial(path, server, key, value string) error {
 	if st, err := os.Lstat(path); err == nil {
 		if st.Mode()&os.ModeSymlink != 0 || !st.Mode().IsRegular() {
 			return errors.New("env file is not a regular file")
@@ -289,11 +321,12 @@ func WriteInitial(path, server, token string) error {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return errors.New("env file cannot be read")
 	}
-	vals := map[string]string{keyURL: server, keyJoin: token}
-	return writeEnv(path, vals, []string{keyURL, keyJoin})
+	vals := map[string]string{keyURL: server, key: value}
+	return writeEnv(path, vals, []string{keyURL, key})
 }
 
-// PersistEnrolled removes the join token and stores the issued credential.
+// PersistEnrolled removes the join token or enrol request and stores the
+// issued credential.
 // Other on-disk keys are kept. Process-environment overlays are not written,
 // except the server URL, which restart needs.
 func (c *Config) PersistEnrolled(hostID, credID, cred string) error {
@@ -310,6 +343,7 @@ func (c *Config) PersistEnrolled(hostID, credID, cred string) error {
 		c.disk = map[string]string{}
 	}
 	delete(c.disk, keyJoin)
+	delete(c.disk, keyEnrollRq)
 	if c.ServerURL != "" {
 		c.disk[keyURL] = c.ServerURL
 	}
@@ -322,6 +356,7 @@ func (c *Config) PersistEnrolled(hostID, credID, cred string) error {
 	}
 	c.diskOrder = order
 	c.JoinToken = ""
+	c.EnrollRequest = ""
 	c.HostID = hostID
 	c.CredentialID = credID
 	c.Credential = cred
@@ -342,7 +377,7 @@ func enrollOrder(prev []string, disk map[string]string) []string {
 		seen[k] = true
 	}
 	for _, k := range prev {
-		if k == keyJoin {
+		if k == keyJoin || k == keyEnrollRq {
 			continue
 		}
 		add(k)
@@ -356,23 +391,30 @@ func enrollOrder(prev []string, disk map[string]string) []string {
 	return order
 }
 
-func parseInitArgs(args []string) (server, path string, err error) {
+func parseInitArgs(args []string) (server, path string, approve bool, err error) {
 	stdin := false
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		if a == "--join-token" || strings.HasPrefix(a, "--join-token=") {
-			return "", "", errors.New("--join-token was removed; use --join-token-stdin")
+			return "", "", false, errors.New("--join-token was removed; use --join-token-stdin")
 		}
 		if strings.HasPrefix(a, "--join-token-stdin=") {
-			return "", "", errors.New("invalid init flags")
+			return "", "", false, errors.New("invalid init flags")
 		}
 		if a == "--join-token-stdin" {
 			stdin = true
 			continue
 		}
+		if a == "--approve" {
+			approve = true
+			continue
+		}
+		if strings.HasPrefix(a, "--approve=") {
+			return "", "", false, errors.New("invalid init flags")
+		}
 		name, val, consumed, ok := takeFlag(a, args, i)
 		if !ok {
-			return "", "", errors.New("init requires --server and --join-token-stdin")
+			return "", "", false, errors.New("init requires --server and --join-token-stdin or --approve")
 		}
 		i += consumed
 		switch name {
@@ -381,13 +423,16 @@ func parseInitArgs(args []string) (server, path string, err error) {
 		case "--env-file":
 			path = val
 		default:
-			return "", "", errors.New("invalid init flags")
+			return "", "", false, errors.New("invalid init flags")
 		}
 	}
-	if server == "" || !stdin {
-		return "", "", errors.New("init requires --server and --join-token-stdin")
+	if stdin && approve {
+		return "", "", false, errors.New("--approve and --join-token-stdin cannot be used together")
 	}
-	return server, path, nil
+	if server == "" || (!stdin && !approve) {
+		return "", "", false, errors.New("init requires --server and --join-token-stdin or --approve")
+	}
+	return server, path, approve, nil
 }
 
 func takeFlag(a string, args []string, i int) (name, val string, consumed int, ok bool) {
@@ -509,7 +554,7 @@ func writeKV(b *strings.Builder, k, v string) error {
 }
 
 func overlayEnv(dst map[string]string) {
-	for _, k := range []string{keyURL, keyJoin, keyHost, keyCredID, keyCred, keyHostname, keyAlwaysOn, keyInsecure, keyState} {
+	for _, k := range []string{keyURL, keyJoin, keyEnrollRq, keyHost, keyCredID, keyCred, keyHostname, keyAlwaysOn, keyInsecure, keyState} {
 		v, ok := os.LookupEnv(k)
 		if ok && v != "" {
 			dst[k] = v
@@ -586,5 +631,7 @@ func SanitizeHostname(s string) (string, error) {
 }
 
 var hostnameRE = regexp.MustCompile(`^[a-z0-9-]{1,63}$`)
+
+var enrollRequestRE = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
 
 var joinTokenRE = regexp.MustCompile(`^[A-Za-z0-9_-]{16,128}$`)
