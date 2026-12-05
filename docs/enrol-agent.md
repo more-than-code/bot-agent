@@ -45,7 +45,7 @@ The steps use option 1, `ssh <host> '<command>'`. With option 2, drop the `ssh <
    ```
    Every checked line must end in `OK`. Stop if any does not. The tarball holds both architectures; `install.sh` picks the right one.
 
-   If the host cannot download from github.com (for example `curl: (18)` or `curl: (28)` on the tarball), download both files where you run, copy them to the host and check them there. This works with options 1 and 3; with options 2 and 4, ask the user to copy the files over.
+   If the host cannot download from github.com (for example `curl: (18)` or `curl: (28)` on the tarball), download both files where you run, copy them to the host and check them there. The `scp` below works with option 1 only. With option 3, use the provider's own file transfer if it has one; otherwise, and with options 2 and 4, ask the user to copy the two files into `~/bot-agent-install/` on the host, then run the last command.
    ```bash
    mkdir -p bot-agent-dl && cd bot-agent-dl && \
      curl -fsSLO https://github.com/more-than-code/bot-agent/releases/download/v$V/bot-agent-v$V.tar.gz && \
