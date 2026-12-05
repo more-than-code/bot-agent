@@ -2,11 +2,11 @@
 
 This is the short runbook for an AI agent (Claude Code, Codex CLI, or another) that adds a Linux host to Deploybot for a user. The full reference, with every `runner.toml` setting, is the [install guide](https://github.com/more-than-code/bot-agent/blob/main/docs/install.md); read a section of it only when a step below names it.
 
-The agent does every step except one: approving the host. With bot-agent v0.2.22 or later and a server that has approval enrol, the agent runs the enrol command itself and the user approves the host from a link, on their phone or computer (step 6). Otherwise the user creates a join token in the console and types it at a hidden prompt; the token never passes through the agent.
+The agent does every step except one: approving the host. The agent runs the enrol command itself and the user approves the host from the link it prints, on their phone or computer (step 6). This needs bot-agent v0.2.22 or later.
 
 ## Before you start
 
-- The user needs an organization and a project in the Deploybot console. Creating a project, creating a join token and granting host access are done in the console only; there is no MCP tool for them.
+- The user needs an organization and a project in the Deploybot console. Creating a project, approving a new host and granting host access are done in the console only; there is no MCP tool for them.
 - The host: Linux with systemd, `x86_64` or `aarch64`, Debian family, and root (sudo). Docker Engine 20.10 or later if it will run catalog images.
 - Reaching the host is the user's job. Deploybot has no access to a host before it is enrolled. The user gives you one of:
   1. their own SSH (`ssh -t`) and keys, from the computer you run on (the usual case);
@@ -18,7 +18,7 @@ The steps use option 1, `ssh <host> '<command>'`. With option 2, drop the `ssh <
 
 ## Rules
 
-- Never ask for, read, or handle the join token. Never put it in a command, URL or file.
+- Never approve the host yourself. Only the user opens the `approve:` link.
 - Never print or copy `/etc/bot-agent/env`; it holds the host credential.
 - Never ask for or handle the user's password. If sudo needs one, ask the user to run the sudo steps.
 - Never choose or guess the server URL. Use only the URL from Deploybot MCP `list_orgs` (`enrol_server_url`), from the user's console instructions, or, on the hosted service, `wss://api.deploybot.dev` (step 6).
@@ -35,7 +35,7 @@ The steps use option 1, `ssh <host> '<command>'`. With option 2, drop the `ssh <
    ```bash
    V=$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/more-than-code/bot-agent/releases/latest | sed -n 's#.*/tag/v\([0-9.]*\)$#\1#p')
    ```
-   Or ask the user for the version. Stop if `V` is empty or is not digits and dots, such as `0.2.7`. The steps need v0.2.7 or later.
+   Or ask the user for the version. Stop if `V` is empty or is not digits and dots, such as `0.2.22`. The steps need v0.2.22 or later.
 3. **Download and verify** on the host, in a plain path (letters, digits, `. _ / + -`):
    ```bash
    ssh <host> "set -e; mkdir -p ~/bot-agent-install && cd ~/bot-agent-install && \
@@ -78,21 +78,15 @@ The steps use option 1, `ssh <host> '<command>'`. With option 2, drop the `ssh <
    For other hosts, drop the policy flags (and `--runner` when step 4 left it out).
    - Stop if `check` does not end with `summary: check ok`. Images-only also prints `valid` and `images=true`; a programs host prints `valid` and `images=false` (the disabled template); without `--runner` it prints `policy: not checked`.
    - `runner.toml exists and differs; remove it or edit it by hand` (exit 1) means the host already has a different policy. Nothing changed. Ask the user to move that file aside, or to keep it and rerun without the policy flags. Do not move or edit it yourself.
-   - `install.sh` exits 2 and its usage text has no `--project`: the bundle is older than v0.2.7. Stop and tell the user. Do not hand-write `runner.toml`.
+   - `install.sh` exits 2 and its usage text has no `--project` or no `--approve`: the bundle is older than v0.2.22. Download the latest release again (step 2). Do not hand-write `runner.toml`.
    - The install must end with a line starting `next:`, then `summary: installed <version>`.
-6. **Enrol.** For `<server URL>`, use exactly the enrol server URL from Deploybot MCP `list_orgs` (`enrol_server_url`) when you are connected to Deploybot over MCP, or else the server URL from the user's instructions from the Deploybot console (the Hosts → Add a host card shows it). If you have neither and the user is on the hosted service (console.deploybot.dev), use `wss://api.deploybot.dev`. For a self-hosted server without console instructions, ask the user. With bot-agent v0.2.22 or later, enrol by approval first:
+6. **Enrol.** For `<server URL>`, use exactly the enrol server URL from Deploybot MCP `list_orgs` (`enrol_server_url`) when you are connected to Deploybot over MCP, or else the server URL from the user's instructions from the Deploybot console (the Hosts → Add a host card shows it). If you have neither and the user is on the hosted service (console.deploybot.dev), use `wss://api.deploybot.dev`. For a self-hosted server without console instructions, ask the user. Then:
    ```bash
    ssh <host> "sudo ~/bot-agent-install/bot-agent-v$V/install.sh enroll --server '<server URL>' --runner --approve"
    ```
-   (no `--runner` when step 4 left it out). It ends with an `approve:` line and `summary: waiting for approval …`. Give the user the `approve:` link exactly as printed and tell them: open it signed in to the Deploybot console, check the host name and address are this host, choose the organization and the project access, and tap **Approve host**. Never approve it yourself. Then run `ssh <host> "sudo ~/bot-agent-install/bot-agent-v$V/install.sh check"` every 30 seconds or so, at most for 15 minutes: `enroll pending …` means not yet; no `enroll` line means enrolled, so go to step 7; `enroll denied` or `enroll expired` means stop and ask the user whether to run the enrol command again. If the command fails with `this server does not support approval enrol; use a join token`, or the bundle is older than v0.2.22 (its usage has no `--approve`), use the token hand-over below.
+   (no `--runner` when step 4 left it out). It ends with an `approve:` line and `summary: waiting for approval …`. Give the user the `approve:` link exactly as printed and tell them: open it signed in to the Deploybot console, check the host name and address are this host, choose the organization and the project access, and tap **Approve host**. Never approve it yourself. Then run `ssh <host> "sudo ~/bot-agent-install/bot-agent-v$V/install.sh check"` every 30 seconds or so, at most for 15 minutes: `enroll pending …` means not yet; no `enroll` line means enrolled, so go to step 7; `enroll denied` or `enroll expired` means stop and ask the user whether to run the enrol command again. If the command fails with `this server does not support approval enrol; use a join token`, the server is older than approval enrol: stop and tell the user. A loopback dev server (`ws://127.0.0.1:<port>`) also needs `--insecure-dev`.
 
-   **Token hand-over: stop and hand over to the user for the token.** Give them the command from the `next:` line, for example `sudo /home/<user>/bot-agent-install/bot-agent-v<version>/install.sh enroll --server '<server URL>' --runner`, with the same server URL as above (left as is for a self-hosted server without console instructions). Tell the user:
-   - In the console, open the organization (or project), then Hosts → Add a host, and create a join token. The join token card shows the server URL. Check that the `--server` value matches it before typing the token. A loopback dev server (`ws://127.0.0.1:<port>`) also needs `--insecure-dev`.
-   - Run the command in a terminal you, the agent, cannot read or type into: with option 1, their own terminal and `ssh -t <host> "<command>"`; with option 2, a separate login session on the host; with option 3, the provider's interactive console, never a run-command API; with option 4, paste it themselves.
-   - Type the token at the `join token (not echoed):` prompt.
-   - Keep the bundle folder until enrol finishes; the command runs from it.
-   - If the agent offers to run the enrol command for them, refuse.
-7. **Verify and finish** when the user says enrol finished:
+7. **Verify and finish** once `check` shows the host enrolled:
    1. `ssh <host> 'sudo systemctl is-active bot-agent bot-agent-runner.socket'` prints `active` once per unit (only `bot-agent` without `--runner`). With the Deploybot MCP server, `list_hosts` for the project shows the host online; otherwise ask the user to check the Hosts tab.
    2. Offer to remove the download: `ssh <host> 'rm -rf ~/bot-agent-install'`. Run it only when the user agrees; it is not needed after enrol. If step 3 used the fallback, also remove your local `bot-agent-dl` folder.
    3. Upgrades from Deploybot are off on a new host: the installer never turns them on. If the user wants org admins to upgrade this agent from the console or MCP (as on their other hosts), they need one root-owned line in `runner.toml`, which needs `--runner`. Show the user these commands and run them only when they agree (or give them to the user to run):
