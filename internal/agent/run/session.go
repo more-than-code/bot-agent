@@ -591,6 +591,7 @@ func (a *agent) clearDockerGate() {
 	a.mu.Lock()
 	a.dockerHealth = false
 	a.dockerPending = nil
+	a.autoLines = false
 	a.mu.Unlock()
 }
 
