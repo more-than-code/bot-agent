@@ -21,7 +21,7 @@ The steps use option 1, `ssh <host> '<command>'`. With option 2, drop the `ssh <
 - Never ask for, read, or handle the join token. Never put it in a command, URL or file.
 - Never print or copy `/etc/bot-agent/env`; it holds the host credential.
 - Never ask for or handle the user's password. If sudo needs one, ask the user to run the sudo steps.
-- Never choose or guess the server URL.
+- Never choose or guess the server URL. Use only the URL from the user's console instructions, or, on the hosted service, `wss://api.deploybot.dev` (step 6).
 - Stop where a step says stop. If a step fails, read [If something goes wrong](https://github.com/more-than-code/bot-agent/blob/main/docs/install.md#if-something-goes-wrong) and tell the user what you saw.
 
 ## Steps
@@ -80,13 +80,13 @@ The steps use option 1, `ssh <host> '<command>'`. With option 2, drop the `ssh <
    - `runner.toml exists and differs; remove it or edit it by hand` (exit 1) means the host already has a different policy. Nothing changed. Ask the user to move that file aside, or to keep it and rerun without the policy flags. Do not move or edit it yourself.
    - `install.sh` exits 2 and its usage text has no `--project`: the bundle is older than v0.2.7. Stop and tell the user. Do not hand-write `runner.toml`.
    - The install must end with a line starting `next:`, then `summary: installed <version>`.
-6. **Enrol.** Ask the user for the server URL (the console's Hosts → Add a host card shows it). With bot-agent v0.2.22 or later, enrol by approval first:
+6. **Enrol.** For `<server URL>`, use exactly the server URL from the user's instructions from the Deploybot console (the Hosts → Add a host card shows it). If they have none and use the hosted service (console.deploybot.dev), use `wss://api.deploybot.dev`. For a self-hosted server without console instructions, ask the user. With bot-agent v0.2.22 or later, enrol by approval first:
    ```bash
    ssh <host> "sudo ~/bot-agent-install/bot-agent-v$V/install.sh enroll --server '<server URL>' --runner --approve"
    ```
    (no `--runner` when step 4 left it out). It ends with an `approve:` line and `summary: waiting for approval …`. Give the user the `approve:` link exactly as printed and tell them: open it signed in to the Deploybot console, check the host name and address are this host, choose the organization and the project access, and tap **Approve host**. Never approve it yourself. Then run `ssh <host> "sudo ~/bot-agent-install/bot-agent-v$V/install.sh check"` every 30 seconds or so, at most for 15 minutes: `enroll pending …` means not yet; no `enroll` line means enrolled, so go to step 7; `enroll denied` or `enroll expired` means stop and ask the user whether to run the enrol command again. If the command fails with `this server does not support approval enrol; use a join token`, or the bundle is older than v0.2.22 (its usage has no `--approve`), use the token hand-over below.
 
-   **Token hand-over: stop and hand over to the user for the token.** Give them the command from the `next:` line, for example `sudo /home/<user>/bot-agent-install/bot-agent-v<version>/install.sh enroll --server '<server URL>' --runner`. Leave `<server URL>` as is, unless the user's instructions from the Deploybot console give the server URL; then put in exactly that value. Tell the user:
+   **Token hand-over: stop and hand over to the user for the token.** Give them the command from the `next:` line, for example `sudo /home/<user>/bot-agent-install/bot-agent-v<version>/install.sh enroll --server '<server URL>' --runner`, with the same server URL as above (left as is for a self-hosted server without console instructions). Tell the user:
    - In the console, open the organization (or project), then Hosts → Add a host, and create a join token. The join token card shows the server URL. Check that the `--server` value matches it before typing the token. A loopback dev server (`ws://127.0.0.1:<port>`) also needs `--insecure-dev`.
    - Run the command in a terminal you, the agent, cannot read or type into: with option 1, their own terminal and `ssh -t <host> "<command>"`; with option 2, a separate login session on the host; with option 3, the provider's interactive console, never a run-command API; with option 4, paste it themselves.
    - Type the token at the `join token (not echoed):` prompt.
