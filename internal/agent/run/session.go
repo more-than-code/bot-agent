@@ -25,6 +25,9 @@ func (a *agent) session(ctx context.Context) error {
 	}
 	defer c.Close(websocket.StatusNormalClosure, "")
 	if !a.cfg.HasCredential() {
+		if a.cfg.EnrollRequest != "" {
+			return a.enrollRequest(ctx, c)
+		}
 		return a.enroll(ctx, c)
 	}
 	return a.steady(ctx, c)
@@ -47,28 +50,35 @@ func (a *agent) enroll(ctx context.Context, c *websocket.Conn) error {
 	case "error":
 		return a.serverError(raw)
 	case "enrolled":
-		var resp struct {
-			HostID       string `json:"host_id"`
-			CredentialID string `json:"credential_id"`
-			Credential   string `json:"credential"`
-		}
-		if err := json.Unmarshal(raw, &resp); err != nil {
-			return errors.New("enrolled frame")
-		}
-		if err := a.cfg.PersistEnrolled(resp.HostID, resp.CredentialID, resp.Credential); err != nil {
-			a.opt.Log.Printf("bot-agent: could not persist enrollment")
-			a.cfg.HostID = resp.HostID
-			a.cfg.CredentialID = resp.CredentialID
-			a.cfg.Credential = resp.Credential
-			a.cfg.JoinToken = ""
-		}
-		return conn.ErrReconnect
+		return a.persistEnrolled(raw)
 	default:
 		if typ != "" {
 			a.opt.Log.Printf("bot-agent: ignored frame type %s", quoteLog(typ))
 		}
 		return errors.New("expected enrolled")
 	}
+}
+
+// persistEnrolled stores the credential of an enrolled frame and asks
+// for a reconnect with Bearer.
+func (a *agent) persistEnrolled(raw []byte) error {
+	var resp struct {
+		HostID       string `json:"host_id"`
+		CredentialID string `json:"credential_id"`
+		Credential   string `json:"credential"`
+	}
+	if err := json.Unmarshal(raw, &resp); err != nil {
+		return errors.New("enrolled frame")
+	}
+	if err := a.cfg.PersistEnrolled(resp.HostID, resp.CredentialID, resp.Credential); err != nil {
+		a.opt.Log.Printf("bot-agent: could not persist enrollment")
+		a.cfg.HostID = resp.HostID
+		a.cfg.CredentialID = resp.CredentialID
+		a.cfg.Credential = resp.Credential
+		a.cfg.JoinToken = ""
+		a.cfg.EnrollRequest = ""
+	}
+	return conn.ErrReconnect
 }
 
 func (a *agent) serverError(raw []byte) error {

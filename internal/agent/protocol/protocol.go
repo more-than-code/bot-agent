@@ -270,6 +270,33 @@ type Enroll struct {
 	AlwaysOn     bool   `json:"always_on"`
 }
 
+// EnrollRequest is the first frame on an unauthenticated connection of a
+// host waiting for approval in the console (v1.30). RequestSecret is the
+// host's own random value; it is never logged.
+type EnrollRequest struct {
+	V             int    `json:"v"`
+	Type          string `json:"type"`
+	RequestSecret string `json:"request_secret"`
+	Hostname      string `json:"hostname"`
+	AgentVersion  string `json:"agent_version"`
+	OS            string `json:"os"`
+	Arch          string `json:"arch"`
+	AlwaysOn      bool   `json:"always_on"`
+}
+
+// EnrollPending answers an enroll_request that is not approved yet (v1.30).
+// The server then closes the socket; the agent asks again after Interval
+// seconds with the same secret.
+type EnrollPending struct {
+	V                       int    `json:"v"`
+	Type                    string `json:"type"`
+	UserCode                string `json:"user_code"`
+	VerificationURI         string `json:"verification_uri"`
+	VerificationURIComplete string `json:"verification_uri_complete"`
+	ExpiresAt               string `json:"expires_at"`
+	Interval                int    `json:"interval"`
+}
+
 // Hello is the first frame on a Bearer connection.
 type Hello struct {
 	V            int          `json:"v"`

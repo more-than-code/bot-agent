@@ -27,6 +27,10 @@ var ErrForbidden = errors.New("forbidden")
 // ErrUnauthenticated asks the caller to back off to 30s and keep trying.
 var ErrUnauthenticated = errors.New("unauthenticated")
 
+// ErrEnrollPending means the enrol request waits for approval: dial again
+// after the server's interval.
+var ErrEnrollPending = errors.New("enrol request pending")
+
 // ErrReconnect means enrollment finished and the caller should dial again.
 var ErrReconnect = errors.New("reconnect")
 

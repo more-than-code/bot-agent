@@ -356,6 +356,33 @@ sudo ./install.sh enroll --server 'ws://127.0.0.1:<port>' --runner --insecure-de
 
 Leave `--runner` off when you did not install the helper.
 
+### Enrol without a token (approve in the console)
+
+From bot-agent v0.2.22, with a Deploybot server that has approval enrol (api-v1 v1.70), a host can enrol without a join token. Nothing secret is typed, so an AI agent can run it, and no tty is needed:
+
+```bash
+sudo ./install.sh enroll --server 'wss://<your-api-host>' --runner --approve
+```
+
+The host makes its own one-time request secret (kept only in `/etc/bot-agent/env`, never printed), starts the agent and asks the server for approval. Within about 30 seconds it prints two lines and returns:
+
+```text
+approve: https://console.deploybot.dev/enroll?code=BCDF-GHJK
+summary: waiting for approval (expires 2026-12-05T10:47:00Z); check with: sudo install.sh check
+```
+
+Open the link, on your phone or computer, signed in as an owner or admin of the organization. The page shows the host name, system, agent version and the address it connected from. Approve only a host you are setting up right now. Choose the organization, a name, and optionally a project and its access (Deploy or Metrics), then tap **Approve host**. The agent collects its credential within a few seconds and connects as usual.
+
+The request expires after 15 minutes. `sudo ./install.sh check` shows where it stands:
+
+- `enroll pending <link> expires <time>`: not approved yet;
+- `enroll denied: …` or `enroll expired: …`: run the enrol command again for a new link;
+- no `enroll` line and the host online in the console: enrolled.
+
+If the server does not offer approval enrol, the command stops the agent, puts the env file back as it was and fails with `this server does not support approval enrol; use a join token`. Use the join-token steps above. `--approve` refuses a host that already has a credential, like any enrol.
+
+Host policy (`runner.toml`, `--runner`, `console_policy`) is set on the host exactly as for a token enrol; approving a host never changes it.
+
 ## Verify
 
 In the console, the host shows as online, with this agent version and architecture.

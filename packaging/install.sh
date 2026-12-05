@@ -67,12 +67,14 @@ usage() {
 usage: install.sh check|install|enroll|upgrade|rollback|remove [flags]
   check [--runner] [--runner-config FILE | --project SLUG --image PATTERN... [--enable]]
   install [--runner] [--runner-config FILE | --project SLUG --image PATTERN... [--enable]] [--insecure-dev]
-  enroll --server URL [--runner] [--insecure-dev]
+  enroll --server URL [--approve] [--runner] [--insecure-dev]
   upgrade [--force] [--runner] [--insecure-dev]
   rollback
   remove [--purge] [--remove-workloads]
   --project SLUG, --image PATTERN (1-20), --enable: need --runner; write
               /etc/bot-agent/runner.toml for these images in this project
+  --approve   enroll without a join token: print a link to approve this host
+              in the console, then return (check shows the outcome)
   --dry-run   print every file to write or delete; change nothing
   --root DIR  test-only prefix for every filesystem path
 EOF
@@ -101,6 +103,7 @@ FORCE=0
 PURGE=0
 REMOVE_WL=0
 INSECURE=0
+APPROVE=0
 SERVER=
 RUNNER_CONFIG=
 RUNNER_CONFIG_ORIG=
@@ -188,6 +191,7 @@ while [ "$#" -gt 0 ]; do
     --purge) PURGE=1; shift ;;
     --remove-workloads) REMOVE_WL=1; shift ;;
     --insecure-dev) INSECURE=1; shift ;;
+    --approve) APPROVE=1; shift ;;
     --root)
       [ "$#" -ge 2 ] || usage
       ROOT=$2
@@ -244,6 +248,10 @@ if [ -n "$PROJECT" ] || [ -n "$IMAGES" ] || [ "$ENABLE" != "0" ]; then
   if [ -z "$PROJECT" ] || [ -z "$IMAGES" ]; then
     usage
   fi
+fi
+
+if [ "$APPROVE" = "1" ] && [ "$CMD" != "enroll" ]; then
+  usage
 fi
 
 case "$CMD" in
@@ -547,6 +555,9 @@ exec_staged_installer() {
   fi
   if [ "$INSECURE" = "1" ]; then
     set -- "$@" --insecure-dev
+  fi
+  if [ "$APPROVE" = "1" ]; then
+    set -- "$@" --approve
   fi
   if [ -n "$ROOT" ]; then
     set -- "$@" --root "$ROOT"
@@ -1269,6 +1280,7 @@ do_check() {
   if [ -f "$ENV_DEST" ]; then
     say "kept: ${ENV_HOST}"
   fi
+  report_enroll_state
   if [ -n "$DOCKER_FAIL" ]; then
     say "summary: check failed: ${DOCKER_FAIL}"
     exit 1
@@ -3045,6 +3057,171 @@ wait_enroll_persisted() {
   done
 }
 
+# enroll_state_path prints the host path of the agent's enrol request state
+# (agent-protocol v1.30), next to the hello marker.
+enroll_state_path() {
+  _es_mk=$(hello_marker_path) || return 1
+  printf '%s\n' "${_es_mk%/last_hello}/enroll-pending.json"
+}
+
+# read_enroll_state sets ES_STATUS, ES_LINK and ES_EXPIRES from the state
+# file. The bot-agent user writes it, so every value is checked against a
+# fixed character set before it is printed; anything else is unreadable.
+read_enroll_state() {
+  ES_STATUS=
+  ES_LINK=
+  ES_EXPIRES=
+  _es=$(enroll_state_path) || return 1
+  if [ -h "$_es" ] || [ ! -f "$_es" ]; then
+    return 1
+  fi
+  _es_body=$(head -c 2048 "$_es" 2>/dev/null) || return 1
+  ES_STATUS=$(printf '%s\n' "$_es_body" | sed -n 's/.*"status":"\([a-z]*\)".*/\1/p' | head -n 1)
+  ES_LINK=$(printf '%s\n' "$_es_body" | sed -n 's/.*"verification_uri_complete":"\([^"]*\)".*/\1/p' | head -n 1)
+  ES_EXPIRES=$(printf '%s\n' "$_es_body" | sed -n 's/.*"expires_at":"\([^"]*\)".*/\1/p' | head -n 1)
+  _es_body=
+  case "$ES_STATUS" in
+    pending|denied|expired|unsupported|rejected) ;;
+    *) ES_STATUS=unreadable ;;
+  esac
+  case "$ES_LINK" in
+    https://*|http://*) ;;
+    *) ES_LINK= ;;
+  esac
+  case "$ES_LINK" in
+    *[!abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789:/?=._~%+-]*) ES_LINK= ;;
+  esac
+  case "$ES_EXPIRES" in
+    *[!0123456789TZ:.+-]*) ES_EXPIRES= ;;
+  esac
+  if [ "$ES_STATUS" = "pending" ] && [ -z "$ES_LINK" ]; then
+    ES_STATUS=unreadable
+  fi
+  return 0
+}
+
+# report_enroll_state is check's line for a host enrolled by approval.
+report_enroll_state() {
+  if env_credential_ready "$ENV_DEST"; then
+    return 0
+  fi
+  if ! read_enroll_state; then
+    return 0
+  fi
+  case "$ES_STATUS" in
+    pending) say "enroll pending ${ES_LINK} expires ${ES_EXPIRES:-unknown}" ;;
+    denied|expired) say "enroll ${ES_STATUS}: run install.sh enroll --server URL --approve again" ;;
+    unsupported|rejected) say "enroll refused by the server: use a join token" ;;
+    *) say "enroll state unreadable" ;;
+  esac
+}
+
+# wait_enroll_state waits up to ENROLL_WAIT seconds for the agent's first
+# answer to its enrol request.
+wait_enroll_state() {
+  _i=0
+  while :; do
+    if read_enroll_state; then
+      return 0
+    fi
+    if [ "$_i" -ge "$ENROLL_WAIT" ]; then
+      return 1
+    fi
+    sleep 1 || return 1
+    _i=$((_i + 1))
+  done
+}
+
+# do_enroll_approve is enroll --approve (agent-protocol v1.30): init writes
+# a request secret, the agent asks the server, and the person approves the
+# printed link. It does not wait for the approval.
+do_enroll_approve() {
+  _agent=$1
+  if [ "$DRY" = "1" ]; then
+    say "dry-run: exec bot-agent init --server <url> --approve --env-file ${ENV_HOST}"
+    if [ "$INSECURE" = "1" ]; then
+      install_insecure_dropin || fail "drop-in failed"
+    fi
+    enroll_start_agent || fail "enroll failed"
+    if [ "$RUNNER" = "1" ] || [ "$WANT_RUNNER" = "1" ]; then
+      run_socket_action enable || fail "enroll failed"
+    fi
+    say "summary: dry-run enroll"
+    exit 0
+  fi
+  if [ -h "$ENV_DEST" ]; then
+    precheck_fail "refusing symlink ${ENV_HOST}"
+  fi
+  # An env file without a credential (an earlier enroll that did not
+  # finish) is kept aside, so a server without approval enrol leaves the
+  # host as it was. init refuses one with a credential.
+  _bak=
+  if [ -f "$ENV_DEST" ] && ! env_credential_ready "$ENV_DEST"; then
+    _bak=$(mktemp "${ENV_DEST}.pre-approve.XXXXXX") || precheck_fail "mktemp failed"
+    if ! cp -p "$ENV_DEST" "$_bak"; then
+      rm -f "$_bak"
+      precheck_fail "enroll failed"
+    fi
+  fi
+  _enr=0
+  if [ "$INSECURE" = "1" ] || [ -f "$(hostpath /etc/systemd/system/bot-agent.service.d/insecure-dev.conf)" ]; then
+    BOT_AGENT_INSECURE_DEV=1 "$_agent" init --server "$SERVER" --approve --env-file "$ENV_DEST" </dev/null || _enr=$?
+  else
+    "$_agent" init --server "$SERVER" --approve --env-file "$ENV_DEST" </dev/null || _enr=$?
+  fi
+  if [ "$_enr" != "0" ]; then
+    [ -z "$_bak" ] || rm -f "$_bak"
+    precheck_fail "enroll failed"
+  fi
+  mark_mutated
+  if [ "$INSECURE" = "1" ]; then
+    install_insecure_dropin || fail "drop-in failed"
+  fi
+  if [ -h "$ENV_DEST" ] || [ ! -f "$ENV_DEST" ]; then
+    fail "refusing symlink ${ENV_HOST}"
+  fi
+  chmod 0600 "$ENV_DEST" || fail "env chmod failed"
+  if [ -h "$ENV_DEST" ] || [ ! -f "$ENV_DEST" ]; then
+    fail "refusing symlink ${ENV_HOST}"
+  fi
+  chown -h bot-agent:bot-agent "$ENV_DEST" || fail "env chown failed"
+  # A state file from an earlier request would answer the wait below.
+  if _es=$(enroll_state_path); then
+    rm -f "$_es"
+  fi
+  systemctl daemon-reload || fail "daemon-reload failed"
+  enroll_start_agent || fail "enroll failed"
+  if [ "$RUNNER" = "1" ] || [ "$WANT_RUNNER" = "1" ]; then
+    run_socket_action enable || fail "enroll failed"
+  fi
+  if ! wait_enroll_state; then
+    [ -z "$_bak" ] || rm -f "$_bak"
+    fail "enroll failed: no answer from the server yet; check with: sudo install.sh check"
+  fi
+  case "$ES_STATUS" in
+    pending)
+      [ -z "$_bak" ] || rm -f "$_bak"
+      say "approve: ${ES_LINK}"
+      say "summary: waiting for approval (expires ${ES_EXPIRES:-unknown}); check with: sudo install.sh check"
+      exit 0
+      ;;
+    unsupported|rejected)
+      systemctl stop bot-agent.service || true
+      if [ -n "$_bak" ]; then
+        mv -f "$_bak" "$ENV_DEST" || fail "could not restore ${ENV_HOST}"
+      else
+        rm -f "$ENV_DEST"
+      fi
+      rm -f "$_es"
+      fail "this server does not support approval enrol; use a join token"
+      ;;
+    *)
+      [ -z "$_bak" ] || rm -f "$_bak"
+      fail "enroll failed: request ${ES_STATUS}"
+      ;;
+  esac
+}
+
 do_enroll() {
   _agent=$(hostpath /usr/local/bin/bot-agent)
   if [ ! -x "$_agent" ]; then
@@ -3054,6 +3231,9 @@ do_enroll() {
     wss://*|ws://*) ;;
     *) precheck_fail "server url must use wss://" ;;
   esac
+  if [ "$APPROVE" = "1" ]; then
+    do_enroll_approve "$_agent"
+  fi
   if [ "$DRY" = "1" ]; then
     say "dry-run: exec bot-agent init --server <url> --join-token-stdin --env-file ${ENV_HOST}"
     if [ "$INSECURE" = "1" ]; then

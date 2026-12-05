@@ -197,3 +197,40 @@ func TestValidateHelloAndReject(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestEnrollRequestFrames: the v1.30 enroll_request and enroll_pending checks.
+func TestEnrollRequestFrames(t *testing.T) {
+	good := `{"v":1,"type":"enroll_request","request_secret":"abcdefghijklmnopqrstuvwxyzABCDEFGHIJ0123456","hostname":"pi0","agent_version":"0.2.22","os":"linux","arch":"arm64","always_on":true}`
+	if err := ValidateAgent([]byte(good)); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{
+		strings.Replace(good, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJ0123456", "short", 1),
+		strings.Replace(good, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJ0123456", "abcdefghijklmnopqrstuvwxyzABCDEFGHIJ012345/", 1),
+		strings.Replace(good, `"pi0"`, `"Pi 0"`, 1),
+		strings.Replace(good, `"always_on":true`, `"always_on":true,"join_token":"x"`, 1),
+	} {
+		if ValidateAgent([]byte(bad)) == nil {
+			t.Fatalf("accepted %s", bad)
+		}
+	}
+	p := EnrollPending{UserCode: "BCDF-GHJK", VerificationURI: "https://c.example/enroll", VerificationURIComplete: "https://c.example/enroll?code=BCDF-GHJK", ExpiresAt: "2026-12-05T10:15:00Z", Interval: 5}
+	if err := CheckEnrollPending(p); err != nil {
+		t.Fatal(err)
+	}
+	for _, mut := range []func(*EnrollPending){
+		func(e *EnrollPending) { e.UserCode = "bcdf-ghjk" },
+		func(e *EnrollPending) { e.UserCode = "BCDFGHJK" },
+		func(e *EnrollPending) { e.VerificationURIComplete = "javascript:alert(1)" },
+		func(e *EnrollPending) { e.VerificationURIComplete = "https://c.example/enroll?code=X Y" },
+		func(e *EnrollPending) { e.VerificationURI = "https://c.example/\x1b[2J" },
+		func(e *EnrollPending) { e.ExpiresAt = "soon" },
+		func(e *EnrollPending) { e.Interval = 0 },
+	} {
+		q := p
+		mut(&q)
+		if CheckEnrollPending(q) == nil {
+			t.Fatalf("accepted %+v", q)
+		}
+	}
+}
