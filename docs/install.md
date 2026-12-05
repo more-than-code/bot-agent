@@ -19,102 +19,11 @@ The installer copies files only from the bundle. It does not download anything. 
 
 ## Enrol with an AI agent
 
-An AI coding agent (Claude Code, Codex CLI, or another) can do every step of this guide for you except one: the join token. The agent prepares the host; you create the token and type it yourself. The token never passes through the agent.
+An AI coding agent (Claude Code, Codex CLI, or another) can do every step of this guide for you except one: the join token. The agent prepares the host; you create the token in the console and type it yourself at the hidden enrol prompt. The token never passes through the agent.
 
-### Give the agent access to the host
+The agent's steps are in a short runbook of their own: [Enrol a host with an AI agent](enrol-agent.md). Point the agent at it, or at https://deploybot.dev/llms.txt, which links it. For example: "Add my server `<host>` to Deploybot project `<slug>` following https://deploybot.dev/llms.txt."
 
-Reaching the host for setup is your job. Deploybot has no access to a host before it is enrolled, and the Deploybot MCP server only sees hosts that are already enrolled.
-
-You can give your agent access in one of these ways:
-
-1. The agent runs on your computer and uses your own SSH (`ssh -t`) and keys. This is the most common case.
-2. The agent runs on the host itself, for example Codex CLI on the server. No SSH is needed, but sudo is.
-3. The agent uses your cloud provider's remote tools, for example Alibaba Cloud Assistant or AWS SSM, with your cloud credentials.
-4. The agent has no access. It prepares each command, and you paste it on the host.
-
-Setup is a one-time step under your control. Once the host shows online, you can remove the agent's SSH or shell access. From then on everything goes through Deploybot: the agent on the host dials out, only catalog entries run, and each change has a confirm step.
-
-In every option, you type the join token at the hidden enrol prompt. The agent never sees it.
-
-You can start the agent with a prompt such as: "Add my server `<host>` to Deploybot project `<slug>` following https://deploybot.dev/llms.txt."
-
-### Instructions for the agent
-
-Follow them in order. Stop where it says stop. Run each command on the host. The examples use option 1, `ssh <host> '<command>'`. With option 2, run the command without the `ssh <host>` part. With options 3 and 4, run or hand over the same command on the host.
-
-1. Check access: `ssh <host> 'uname -m; systemctl --version | head -1; sudo -n true && echo sudo-ok'`. `uname -m` must print `x86_64` or `aarch64`. If sudo needs a password, ask the user to run the sudo steps, or to give you a session where sudo works. Never ask for or handle their password.
-2. Find the latest version:
-   ```bash
-   V=$(curl -fsSL https://api.github.com/repos/more-than-code/bot-agent/releases/latest | sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p')
-   ```
-   The GitHub API allows 60 unauthenticated requests an hour per IP address, so this can fail on a shared network. If `V` is empty, read the tag from the `releases/latest` redirect instead:
-   ```bash
-   V=$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/more-than-code/bot-agent/releases/latest | sed -n 's#.*/tag/v\([0-9.]*\)$#\1#p')
-   ```
-   Or ask the user for the version and set `V` by hand.
-   Stop if `V` is empty or does not look like a version such as `0.2.7` (digits and dots only). The steps below need v0.2.7 or later. The tarball holds both architectures; `install.sh` picks the right one.
-3. Download and verify on the host, in a plain path (letters, digits, `. _ / + -`):
-   ```bash
-   ssh <host> "set -e; mkdir -p ~/bot-agent-install && cd ~/bot-agent-install && \
-     curl -fsSLO https://github.com/more-than-code/bot-agent/releases/download/v$V/bot-agent-v$V.tar.gz && \
-     curl -fsSLO https://github.com/more-than-code/bot-agent/releases/download/v$V/SHA256SUMS && \
-     tar -xzf bot-agent-v$V.tar.gz && cd bot-agent-v$V && sha256sum -c SHA256SUMS && cmp SHA256SUMS ../SHA256SUMS"
-   ```
-   Every checked line must end in `OK`. Stop if any line does not.
-
-   If the host cannot download from github.com (for example `curl: (18)` or `curl: (28)` on the tarball), download both files where you run, copy them to the host and check them there. This works with options 1 and 3; with options 2 and 4, ask the user to copy the files over.
-   ```bash
-   mkdir -p bot-agent-dl && cd bot-agent-dl && \
-     curl -fsSLO https://github.com/more-than-code/bot-agent/releases/download/v$V/bot-agent-v$V.tar.gz && \
-     curl -fsSLO https://github.com/more-than-code/bot-agent/releases/download/v$V/SHA256SUMS
-   ssh <host> 'mkdir -p ~/bot-agent-install'
-   scp bot-agent-v$V.tar.gz SHA256SUMS <host>:bot-agent-install/
-   ssh <host> "set -e; cd ~/bot-agent-install && \
-     tar -xzf bot-agent-v$V.tar.gz && cd bot-agent-v$V && sha256sum -c SHA256SUMS && cmp SHA256SUMS ../SHA256SUMS"
-   ```
-   The check on the host is the same, so the same rule applies: every line `OK`, or stop.
-4. Choose the install command. The policy flags and the `next:` line need bundle v0.2.7 or later.
-   - **Host runs catalog images only.** Ask the user for the project slug and the image patterns, for example `docker.io/library/*` or `ghcr.io/<owner>/*`. Follow the [Review the host policy](#review-the-host-policy) rules: one `--project`, and `--image` only for the registries the user named. Repeat `--image '<pattern>'` for each pattern, and keep each one in single quotes. Pass the slug and patterns exactly as the user gave them; they must match the rules in that section (lowercase letters, digits and `. _ / * : -`), and the installer refuses anything else. The installer writes `/etc/bot-agent/runner.toml` itself; do not write that file.
-     ```bash
-     sudo ~/bot-agent-install/bot-agent-v$V/install.sh install --runner --project <slug> --image '<pattern>' --enable
-     ```
-   - **Host runs programs** (with or without images). Use `install --runner` with no policy flags. After step 5 the policy needs a hand-written file, as in [Review the host policy](#review-the-host-policy):
-     1. Ask the user for the project slug, the accounts (`run_as`), the directories, the commands (`exec_allow`) and `max_programs`, and, if the host also runs images, the image patterns. From v0.2.8 programs run only for projects listed in `projects`, so the slug is needed for programs too.
-     2. Draft the whole file from the programs example in that section, adding the image lines when the host runs both. Never add `allow_shell = true`, a `run_as` account, a directory or a command the user did not name.
-     3. Show the user the exact text. Write it only after the user approves that exact text, unchanged: put it in a file on the host, then `sudo install -m 0644 -o root -g root <file> /etc/bot-agent/runner.toml`. If the user does not approve, or you cannot run sudo on the host, give the user the text and that command to run themselves.
-     4. Either way, run `sudo ~/bot-agent-install/bot-agent-v$V/install.sh check --runner`. It must print `valid`, `programs=true`, a `projects=` count of at least 1 and `projects_overlap=false`. Show the user the output.
-   - **Host runs no catalog workloads at all.** Leave out `--runner` and the policy flags.
-
-   **Stop and show the user the command before you run it.** `--enable` lets this host run those images as root through Docker, so only the user decides the image patterns.
-5. Check, dry run, install, with the flags the user agreed to. For an images-only host:
-   ```bash
-   ssh <host> "sudo ~/bot-agent-install/bot-agent-v$V/install.sh check --runner --project <slug> --image '<pattern>' --enable"
-   ssh <host> "sudo ~/bot-agent-install/bot-agent-v$V/install.sh install --runner --project <slug> --image '<pattern>' --enable --dry-run"
-   ssh <host> "sudo ~/bot-agent-install/bot-agent-v$V/install.sh install --runner --project <slug> --image '<pattern>' --enable"
-   ```
-   For the other hosts, drop the policy flags (and `--runner` when step 4 left it out).
-   - Stop if `check` does not end with `summary: check ok`. For an images-only host it must also print `valid` and `images=true`. For a programs host it prints `valid` and `images=false` (the disabled template). Without `--runner` it prints `policy: not checked`.
-   - `check` and `install` also exit 1 with `runner.toml exists and differs; remove it or edit it by hand` when the host already has a different `runner.toml`. Nothing is changed. Ask the user to move that file aside, or, if they want to keep it, run the three commands again without the policy flags. Do not move or edit the file yourself.
-   - If `install.sh` exits 2 and its usage text does not list `--project`, the bundle is older than v0.2.7. Stop and tell the user. Do not hand-write `runner.toml`.
-   - The install must end with a line that starts with `next:`, then `summary: installed <version>`.
-6. **Stop. Hand over to the user for the token.** Give the user the command from the `next:` line, for example `sudo /home/<user>/bot-agent-install/bot-agent-v<version>/install.sh enroll --server '<server URL>' --runner`. Leave `<server URL>` as it is, unless the user's instructions from the Deploybot console give the server URL; then put in exactly that value. Never choose or guess the server URL. Tell the user:
-   - In the console, open the organization (or the project), then Hosts → Add a host, and create a join token. The join token card on the Hosts tab shows the server URL. Replace `<server URL>` with that URL, and check that the `--server` host matches the card before you type the token. For a loopback dev server (`ws://127.0.0.1:<port>`), also add `--insecure-dev`.
-   - Run the command in a terminal the agent cannot read or type into:
-     - Option 1: your own terminal, with `ssh -t`:
-       ```bash
-       ssh -t <host> "sudo /home/<user>/bot-agent-install/bot-agent-v<version>/install.sh enroll --server '<server URL>' --runner"
-       ```
-     - Option 2: a separate login session on the host (a second SSH session, or the host's own terminal or serial console), not the agent's shell tool.
-     - Option 3: an interactive console or session terminal from the cloud provider that the agent cannot read. Never a run-command API.
-     - Option 4: paste it on the host yourself.
-   - Type the token at the `join token (not echoed):` prompt.
-   - Keep the bundle folder until enrol finishes. The command runs from it.
-   - If the agent offers to run the enrol command for you, refuse.
-
-   You, the agent, never ask for the token, never read it from the screen, chat or a file, and never put it in a command, URL or file.
-7. When the user says enrol finished, verify: `ssh <host> 'sudo systemctl is-active bot-agent bot-agent-runner.socket'` prints `active` (one line per unit). If you have the Deploybot MCP server, `list_hosts` for the project shows the host online. Otherwise ask the user to check the Hosts tab.
-
-Never print or copy `/etc/bot-agent/env`; it holds the host credential. If a step fails, use [If something goes wrong](#if-something-goes-wrong) and tell the user what you saw.
+Reaching the host for setup is your job: Deploybot has no access to a host before it is enrolled. Give the agent your own SSH, a shell on the host, your cloud provider's remote tools, or paste its commands yourself. Once the host shows online, you can remove that access; from then on everything goes through Deploybot.
 
 ## Download and verify
 
