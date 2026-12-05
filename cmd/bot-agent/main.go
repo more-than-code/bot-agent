@@ -36,7 +36,7 @@ type exitCode int
 
 func (e exitCode) Error() string { return "" }
 
-const usageText = "usage: bot-agent run | bot-agent version | bot-agent init --server <url> --join-token-stdin [--env-file <path>] | bot-agent policy check FILE\n(the join token is one trimmed line on stdin; --join-token is not accepted)"
+const usageText = "usage: bot-agent run | bot-agent version | bot-agent init --server <url> (--join-token-stdin | --approve) [--env-file <path>] | bot-agent policy check FILE\n(the join token is one trimmed line on stdin; --join-token is not accepted)"
 
 func dispatch(args []string, stdout io.Writer) error {
 	cmd := "run"

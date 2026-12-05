@@ -29,6 +29,11 @@ type Server struct {
 	// EnrollError and HelloError, when set, are sent instead of success.
 	EnrollError string
 	HelloError  string
+	// EnrollPending is how many enroll_request frames get enroll_pending
+	// before one gets enrolled (v1.30). EnrollRequestError, when set, is
+	// sent to enroll_request instead.
+	EnrollPending      int
+	EnrollRequestError string
 	// HelloHostID, when set, replaces HostID in hello_ok.
 	HelloHostID string
 	// Now, when set, is the clock for hello_ok.server_time.
@@ -347,10 +352,32 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (s *Server) serveEnroll(w *wsWriter) {
 	ctx := context.Background()
 	typ, _, err := s.read(ctx, w.c)
-	if err != nil || typ != "enroll" {
+	if err != nil || (typ != "enroll" && typ != "enroll_request") {
 		return
 	}
-	if s.EnrollError != "" {
+	if typ == "enroll_request" {
+		s.mu.Lock()
+		pending := s.EnrollPending > 0
+		if pending {
+			s.EnrollPending--
+		}
+		fail := s.EnrollRequestError
+		s.mu.Unlock()
+		switch {
+		case fail != "":
+			_ = w.write(ctx, protocol.ServerError{V: protocol.Version, Type: "error", ErrorCode: fail, Message: "no"})
+			return
+		case pending:
+			_ = w.write(ctx, protocol.EnrollPending{
+				V: protocol.Version, Type: "enroll_pending", UserCode: "BCDF-GHJK",
+				VerificationURI:         "https://console.example.test/enroll",
+				VerificationURIComplete: "https://console.example.test/enroll?code=BCDF-GHJK",
+				ExpiresAt:               protocol.FormatTime(time.Now().Add(15 * time.Minute)), Interval: 5,
+			})
+			_ = w.c.Close(websocket.StatusNormalClosure, "")
+			return
+		}
+	} else if s.EnrollError != "" {
 		_ = w.write(ctx, protocol.ServerError{
 			V: protocol.Version, Type: "error", ErrorCode: s.EnrollError, Message: "no",
 		})

@@ -15,7 +15,7 @@ import (
 
 const (
 	Version      = 1
-	AgentVersion = "0.2.21"
+	AgentVersion = "0.2.22"
 	MaxFrame     = 1 << 20
 	MaxSamples   = 5000
 	CmdlineMax   = 1024
@@ -148,6 +148,12 @@ type Programs struct {
 	// before api-v1 v1.63 refuses a programs object with this key, so the
 	// API is released first.
 	ImageHealthcheckPolicy bool `json:"image_healthcheck_policy,omitempty"`
+	// AutoActionLines is the v1.29 item 4 flag: this agent sends the
+	// unhealthy container's log tail on auto_action when
+	// config.auto_action_lines is set. This agent always sets it. An API
+	// before api-v1 v1.68 refuses a programs object with this key, so the
+	// API is released first.
+	AutoActionLines bool `json:"auto_action_lines,omitempty"`
 	// ConsolePolicy is the v1.22 opt-in: true only when the policy is valid
 	// and console_policy = true. Sent only when true, so an older API never
 	// sees it.
@@ -247,6 +253,9 @@ type Config struct {
 	HealthChecks       []HealthCheck `json:"health_checks"`
 	// DockerHealth gates Docker health samples. Absent is false.
 	DockerHealth bool `json:"docker_health"`
+	// AutoActionLines lets auto_action carry lines (v1.29 item 4). The
+	// server sends it only to a host that advertised it. Absent is false.
+	AutoActionLines bool `json:"auto_action_lines,omitempty"`
 }
 
 // Enroll is the first frame on an unauthenticated connection.
@@ -259,6 +268,33 @@ type Enroll struct {
 	OS           string `json:"os"`
 	Arch         string `json:"arch"`
 	AlwaysOn     bool   `json:"always_on"`
+}
+
+// EnrollRequest is the first frame on an unauthenticated connection of a
+// host waiting for approval in the console (v1.30). RequestSecret is the
+// host's own random value; it is never logged.
+type EnrollRequest struct {
+	V             int    `json:"v"`
+	Type          string `json:"type"`
+	RequestSecret string `json:"request_secret"`
+	Hostname      string `json:"hostname"`
+	AgentVersion  string `json:"agent_version"`
+	OS            string `json:"os"`
+	Arch          string `json:"arch"`
+	AlwaysOn      bool   `json:"always_on"`
+}
+
+// EnrollPending answers an enroll_request that is not approved yet (v1.30).
+// The server then closes the socket; the agent asks again after Interval
+// seconds with the same secret.
+type EnrollPending struct {
+	V                       int    `json:"v"`
+	Type                    string `json:"type"`
+	UserCode                string `json:"user_code"`
+	VerificationURI         string `json:"verification_uri"`
+	VerificationURIComplete string `json:"verification_uri_complete"`
+	ExpiresAt               string `json:"expires_at"`
+	Interval                int    `json:"interval"`
 }
 
 // Hello is the first frame on a Bearer connection.
@@ -403,6 +439,10 @@ type AutoAction struct {
 	Reason    string  `json:"reason"`
 	Result    string  `json:"result"`
 	Digest    *string `json:"digest"`
+	// Lines is the v1.29 log tail of the container the agent acted on, read
+	// before the action: at most 50 lines, each at most 2048 bytes, sent
+	// only while config.auto_action_lines is set.
+	Lines []string `json:"lines,omitempty"`
 }
 
 // AutoActionAck stops resending an auto_action.

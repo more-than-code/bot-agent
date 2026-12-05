@@ -1,0 +1,157 @@
+package packaging
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+const pendingState = `{"status":"pending","user_code":"BCDF-GHJK","verification_uri_complete":"https://console.example.test/enroll?code=BCDF-GHJK","expires_at":"2026-12-05T10:15:00Z"}` + "\n"
+
+func setEnrollState(t *testing.T, rg *rig, body string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(rg.stubs, "enroll-state"), []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestInstallerEnrollApprove: enroll --approve reads no stdin, writes a
+// request secret (never printed), starts the agent, prints the approval
+// link and returns; check then shows the pending request (agent-protocol v1.30).
+func TestInstallerEnrollApprove(t *testing.T) {
+	t.Parallel()
+	rg := newRig(t)
+	bundle := makeBundle(t, "0.2.0")
+	mustInstall(t, bundle, rg, writeOKConfig(t))
+	setEnrollState(t, rg, pendingState)
+	rg.truncateLog(t)
+	res := runBundle(t, bundle, rg, "", "enroll", "--approve", "--server", "wss://example.invalid")
+	if res.code != 0 {
+		res.fail(t, "", "enroll --approve")
+	}
+	lines := strings.Split(strings.TrimRight(res.stdout, "\n"), "\n")
+	if len(lines) < 2 || lines[len(lines)-2] != "approve: https://console.example.test/enroll?code=BCDF-GHJK" ||
+		lines[len(lines)-1] != "summary: waiting for approval (expires 2026-12-05T10:15:00Z); check with: sudo install.sh check" {
+		res.fail(t, "", "approve lines")
+	}
+	envPath := filepath.Join(rg.root, "etc/bot-agent/env")
+	assertPerm(t, envPath, 0o600)
+	body, err := os.ReadFile(envPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var secret string
+	for _, line := range strings.Split(string(body), "\n") {
+		if v, ok := strings.CutPrefix(line, "BOT_AGENT_ENROLL_REQUEST="); ok {
+			secret = v
+		}
+	}
+	if len(secret) != 43 || strings.Contains(string(body), "JOIN_TOKEN") || !strings.Contains(string(body), "BOT_AGENT_SERVER_URL=wss://example.invalid/agent/v1/ws\n") {
+		t.Fatal("env file")
+	}
+	if strings.Contains(res.stdout+res.stderr+res.log, secret) {
+		res.fail(t, secret, "request secret printed")
+	}
+	if !strings.Contains(res.log, "systemctl restart bot-agent.service") || !strings.Contains(res.log, "chown -h bot-agent:bot-agent ") {
+		res.fail(t, secret, "agent not restarted or env not handed over")
+	}
+
+	check := runBundle(t, bundle, rg, "", "check")
+	if !strings.Contains(check.stdout, "enroll pending https://console.example.test/enroll?code=BCDF-GHJK expires 2026-12-05T10:15:00Z\n") {
+		check.fail(t, secret, "check pending")
+	}
+	setEnrollState(t, rg, `{"status":"denied"}`)
+	if err := os.WriteFile(filepath.Join(rg.root, "var/lib/bot-agent/enroll-pending.json"), []byte(`{"status":"denied"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	check = runBundle(t, bundle, rg, "", "check")
+	if !strings.Contains(check.stdout, "enroll denied: run install.sh enroll --server URL --approve again\n") {
+		check.fail(t, secret, "check denied")
+	}
+	// A state file with terminal escapes in the link is not printed.
+	if err := os.WriteFile(filepath.Join(rg.root, "var/lib/bot-agent/enroll-pending.json"), []byte("{\"status\":\"pending\",\"verification_uri_complete\":\"https://x/\x1b[2J\"}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	check = runBundle(t, bundle, rg, "", "check")
+	if !strings.Contains(check.stdout, "enroll state unreadable\n") || strings.Contains(check.stdout, "\x1b") {
+		check.fail(t, secret, "check escape")
+	}
+}
+
+// TestInstallerEnrollApproveUnsupported: a server without approval enrol
+// stops the agent and leaves the env file as it was.
+func TestInstallerEnrollApproveUnsupported(t *testing.T) {
+	t.Parallel()
+	rg := newRig(t)
+	bundle := makeBundle(t, "0.2.0")
+	mustInstall(t, bundle, rg, writeOKConfig(t))
+	envPath := filepath.Join(rg.root, "etc/bot-agent/env")
+	before := "BOT_AGENT_SERVER_URL=wss://old.example/agent/v1/ws\nBOT_AGENT_JOIN_TOKEN=join-token-test-value\n"
+	if err := os.WriteFile(envPath, []byte(before), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, status := range []string{"unsupported", "rejected"} {
+		setEnrollState(t, rg, `{"status":"`+status+`"}`)
+		res := runBundle(t, bundle, rg, "", "enroll", "--approve", "--server", "wss://example.invalid")
+		if res.code == 0 || !strings.Contains(res.stderr, "this server does not support approval enrol; use a join token") {
+			res.fail(t, "", status)
+		}
+		if !strings.Contains(res.log, "systemctl stop bot-agent.service") {
+			res.fail(t, "", "agent not stopped")
+		}
+		body, err := os.ReadFile(envPath)
+		if err != nil || string(body) != before {
+			t.Fatalf("%s: env file not restored: %v", status, err)
+		}
+		matches, _ := filepath.Glob(envPath + ".pre-approve.*")
+		if len(matches) != 0 {
+			t.Fatalf("backup left: %v", matches)
+		}
+	}
+	// No env file before: none after.
+	if err := os.Remove(envPath); err != nil {
+		t.Fatal(err)
+	}
+	res := runBundle(t, bundle, rg, "", "enroll", "--approve", "--server", "wss://example.invalid")
+	if res.code == 0 {
+		res.fail(t, "", "no env")
+	}
+	if _, err := os.Lstat(envPath); !os.IsNotExist(err) {
+		t.Fatal("env file left")
+	}
+}
+
+// TestInstallerEnrollApproveRefusals: --approve is for enroll only, an env
+// file with a credential is refused, and no answer fails with the check hint.
+func TestInstallerEnrollApproveRefusals(t *testing.T) {
+	t.Parallel()
+	rg := newRig(t)
+	bundle := makeBundle(t, "0.2.0")
+	for _, args := range [][]string{{"check", "--approve"}, {"install", "--approve"}, {"upgrade", "--approve"}} {
+		if res := runBundle(t, bundle, rg, "", args...); res.code != 2 {
+			res.fail(t, "", strings.Join(args, " "))
+		}
+	}
+	mustInstall(t, bundle, rg, writeOKConfig(t))
+	res := runBundle(t, bundle, rg, "", "enroll", "--approve", "--server", "wss://example.invalid")
+	if res.code == 0 || !strings.Contains(res.stderr, "no answer from the server yet; check with: sudo install.sh check") {
+		res.fail(t, "", "no answer")
+	}
+	envPath := filepath.Join(rg.root, "etc/bot-agent/env")
+	cred := "BOT_AGENT_SERVER_URL=wss://example.invalid/agent/v1/ws\nBOT_AGENT_HOST_ID=11111111-1111-4111-8111-111111111111\nBOT_AGENT_CREDENTIAL_ID=22222222-2222-4222-8222-222222222222\nBOT_AGENT_CREDENTIAL=ccccccccccccccccccccccccccccccccccccccccccc\n"
+	if err := os.WriteFile(envPath, []byte(cred), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	res = runBundle(t, bundle, rg, "", "enroll", "--approve", "--server", "wss://example.invalid")
+	if res.code == 0 || !strings.Contains(res.stdout, "nothing changed") {
+		res.fail(t, "", "enrolled host")
+	}
+	if body, _ := os.ReadFile(envPath); string(body) != cred {
+		t.Fatal("credential env changed")
+	}
+	dry := runBundle(t, bundle, rg, "", "enroll", "--approve", "--dry-run", "--server", "wss://example.invalid")
+	if dry.code != 0 || !strings.Contains(dry.stdout, "dry-run: exec bot-agent init --server <url> --approve --env-file /etc/bot-agent/env") {
+		dry.fail(t, "", "dry-run")
+	}
+}

@@ -421,6 +421,16 @@ if [ -f "$BOT_AGENT_STUB_DIR/fail-socket-disable" ]; then
     exit 1
   fi
 fi
+# enroll-state stands for an agent that asked the server and wrote its
+# enrol request state (agent-protocol v1.30) when started.
+if [ -f "$BOT_AGENT_STUB_DIR/enroll-state" ] && [ -n "${BOT_AGENT_STUB_ROOT:-}" ]; then
+  case "${1:-} ${2:-} ${3:-}" in
+    "restart bot-agent.service "|"enable --now bot-agent.service")
+      mkdir -p "$BOT_AGENT_STUB_ROOT/var/lib/bot-agent"
+      cp "$BOT_AGENT_STUB_DIR/enroll-state" "$BOT_AGENT_STUB_ROOT/var/lib/bot-agent/enroll-pending.json"
+      ;;
+  esac
+fi
 if [ -f "$BOT_AGENT_STUB_DIR/persist-env-path" ]; then
   _do=0
   if [ "${1:-}" = "restart" ] && [ "${2:-}" = "bot-agent.service" ]; then

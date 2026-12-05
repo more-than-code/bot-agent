@@ -60,6 +60,7 @@ func (a *agent) helloPrograms() (*protocol.Programs, []string) {
 	p.Logging = true
 	p.HealthPolicy = true
 	p.ImageHealthcheckPolicy = true
+	p.AutoActionLines = true
 	p.Secrets = true
 	p.Projects = []string{}
 	p.SharedNetworks = []protocol.SharedNetwork{}

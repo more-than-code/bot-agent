@@ -91,6 +91,13 @@ type superSeq struct {
 	restarts  int
 	rollbacks int
 	failVerb  bool
+	// v1.29: logs is the unhealthy container's tail, actedLogs what the
+	// helper returns once a restart or rollback ran; logsFail refuses the
+	// read; verbs records the logs, restart and rollback calls in order.
+	logs      []string
+	actedLogs []string
+	logsFail  bool
+	verbs     []string
 }
 
 func (s *superSeq) call(verb string, body []byte) ([]byte, error) {
@@ -120,6 +127,7 @@ func (s *superSeq) call(verb string, body []byte) ([]byte, error) {
 			return nil, err
 		}
 		s.restarts++
+		s.verbs = append(s.verbs, verb)
 		if s.failVerb {
 			return []byte(`{"error":"docker_unavailable"}`), nil
 		}
@@ -129,13 +137,25 @@ func (s *superSeq) call(verb string, body []byte) ([]byte, error) {
 			return nil, err
 		}
 		s.rollbacks++
+		s.verbs = append(s.verbs, verb)
 		return images.Encode(images.IDResponse{ContainerID: "b"}), nil
 	case images.VerbStatus:
 		return images.Encode(images.StatusResult{Status: runningStatus(0), SpecHash: imgHash}), nil
 	case images.VerbPull:
 		return []byte(`{"error":"image_unavailable"}`), nil
 	case images.VerbLogs:
-		return images.Encode(images.LogsResponse{Container: "acme-web", Lines: []string{}}), nil
+		s.verbs = append(s.verbs, verb)
+		if s.logsFail {
+			return []byte(`{"error":"docker_unavailable"}`), nil
+		}
+		lines := s.logs
+		if s.restarts+s.rollbacks > 0 && s.actedLogs != nil {
+			lines = s.actedLogs
+		}
+		if lines == nil {
+			lines = []string{}
+		}
+		return images.Encode(images.LogsResponse{Container: "acme-web", Lines: lines}), nil
 	default:
 		return nil, errors.New(verb)
 	}

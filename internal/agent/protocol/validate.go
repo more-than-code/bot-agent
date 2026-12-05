@@ -45,6 +45,12 @@ func ValidateAgent(raw []byte) error {
 			return err
 		}
 		return checkEnroll(f)
+	case "enroll_request":
+		var f EnrollRequest
+		if err := dec.Decode(&f); err != nil {
+			return err
+		}
+		return checkEnrollRequest(f)
 	case "hello":
 		var f Hello
 		if err := dec.Decode(&f); err != nil {
@@ -114,6 +120,13 @@ func ValidateAgent(raw []byte) error {
 	}
 }
 
+// The v1.29 item 3 caps on auto_action lines; the API refuses more.
+const (
+	MaxAutoLines     = 50
+	MaxAutoLineBytes = 2048
+	MaxAutoBytes     = 16 * 1024
+)
+
 // checkAutoAction is agent-protocol v1.9 item 5.
 func checkAutoAction(f AutoAction) error {
 	if !uuidRE.MatchString(f.ID) {
@@ -139,6 +152,14 @@ func checkAutoAction(f AutoAction) error {
 	if f.Digest != nil && !digestRE.MatchString(*f.Digest) {
 		return fmt.Errorf("auto_action digest")
 	}
+	if len(f.Lines) > MaxAutoLines {
+		return fmt.Errorf("auto_action lines")
+	}
+	for _, line := range f.Lines {
+		if len(line) > MaxAutoLineBytes || !utf8.ValidString(line) {
+			return fmt.Errorf("auto_action lines")
+		}
+	}
 	return nil
 }
 
@@ -150,6 +171,69 @@ func checkEnroll(f Enroll) error {
 		return fmt.Errorf("hostname %q", f.Hostname)
 	}
 	return nil
+}
+
+func checkEnrollRequest(f EnrollRequest) error {
+	if !RequestSecretOK(f.RequestSecret) || f.AgentVersion == "" || f.OS == "" || f.Arch == "" {
+		return fmt.Errorf("enroll_request fields")
+	}
+	if !hostnameOK(f.Hostname) {
+		return fmt.Errorf("hostname %q", f.Hostname)
+	}
+	return nil
+}
+
+// RequestSecretOK is the v1.30 request secret: 32 random bytes as 43
+// characters of unpadded base64url.
+func RequestSecretOK(s string) bool {
+	if len(s) != 43 {
+		return false
+	}
+	for _, r := range s {
+		if (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9') && r != '-' && r != '_' {
+			return false
+		}
+	}
+	return true
+}
+
+// CheckEnrollPending checks a server's enroll_pending before the agent
+// writes its link to the state file and the log, which install.sh prints:
+// a code of the XXXX-XXXX form, an http(s) link of printable ASCII without
+// spaces or quotes, an RFC 3339 expiry and an interval of 1 to 60 seconds.
+func CheckEnrollPending(f EnrollPending) error {
+	if len(f.UserCode) != 9 || f.UserCode[4] != '-' {
+		return fmt.Errorf("user_code")
+	}
+	for i, r := range f.UserCode {
+		if i != 4 && (r < 'A' || r > 'Z') {
+			return fmt.Errorf("user_code")
+		}
+	}
+	for _, u := range []string{f.VerificationURI, f.VerificationURIComplete} {
+		if !linkOK(u) {
+			return fmt.Errorf("verification_uri")
+		}
+	}
+	if _, err := ParseTime(f.ExpiresAt); err != nil {
+		return fmt.Errorf("expires_at")
+	}
+	if f.Interval < 1 || f.Interval > 60 {
+		return fmt.Errorf("interval")
+	}
+	return nil
+}
+
+func linkOK(s string) bool {
+	if len(s) > 512 || !(strings.HasPrefix(s, "https://") || strings.HasPrefix(s, "http://")) {
+		return false
+	}
+	for _, r := range s {
+		if r <= 0x20 || r >= 0x7f || r == '"' || r == '\'' || r == '\\' || r == '`' || r == '<' || r == '>' {
+			return false
+		}
+	}
+	return true
 }
 
 func hostnameOK(s string) bool {

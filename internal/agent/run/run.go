@@ -228,12 +228,24 @@ func Run(ctx context.Context, opt Options) error {
 			a.bo.Reset()
 			continue
 		}
+		if errors.Is(err, conn.ErrEnrollPending) {
+			// v1.30: the server answered enroll_pending and closed; ask
+			// again after its interval, without growing the backoff.
+			if err := opt.Sleep(ctx, a.enrollWait); err != nil {
+				return nil
+			}
+			continue
+		}
+		if errors.Is(err, errEnrollEnded) {
+			<-ctx.Done()
+			return nil
+		}
 		if errors.Is(err, conn.ErrForbidden) {
 			opt.Log.Printf("bot-agent: credential rejected; not retrying")
 			<-ctx.Done()
 			return nil
 		}
-		opt.Log.Printf("bot-agent: connection ended (%s)", conn.Safe(err, a.cfg.Credential, a.cfg.JoinToken))
+		opt.Log.Printf("bot-agent: connection ended (%s)", conn.Safe(err, a.cfg.Credential, a.cfg.JoinToken, a.cfg.EnrollRequest))
 		if errors.Is(err, conn.ErrUnauthenticated) {
 			a.bo.Set(30 * time.Second)
 		}
@@ -298,12 +310,15 @@ type agent struct {
 	// only while it is true. dockerPending is drained into the next metrics batch.
 	dockerHealth  bool
 	dockerPending []protocol.Sample
-	pending       pendingTasks
-	inflight      inflight
-	taskSlots     chan struct{}
-	taskMu        sync.Mutex
-	taskRunning   int
-	taskWaiting   int
+	// autoLines is config.auto_action_lines (v1.29 item 4): auto_action
+	// frames carry the log tail only while it is true.
+	autoLines   bool
+	pending     pendingTasks
+	inflight    inflight
+	taskSlots   chan struct{}
+	taskMu      sync.Mutex
+	taskRunning int
+	taskWaiting int
 	// entries is the per-entry image lock; super and autoq are the v1.9
 	// health supervisor state and its unacked auto_action frames.
 	entries entryLocks
@@ -325,6 +340,10 @@ type agent struct {
 	upgradeSent uint64
 	upgradeWake wakeSignal
 	markerOnce  atomic.Bool
+	// enrollWait is the server's enroll_pending interval and enrollCode the
+	// user code last logged (v1.30). Only the session loop touches them.
+	enrollWait time.Duration
+	enrollCode string
 	// polling, pollUntil and pollSawNew are the result poller's state,
 	// under mu.
 	polling    bool
