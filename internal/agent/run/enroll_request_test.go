@@ -104,7 +104,7 @@ func TestEnrollRequestApproved(t *testing.T) {
 		t.Fatalf("waits %v", waits)
 	}
 	for i, st := range seen {
-		if st.Status != "pending" || st.UserCode != "BCDF-GHJK" || st.VerificationURIComplete != "https://console.example.test/enroll?code=BCDF-GHJK" || st.ExpiresAt == "" || modes[i] != 0o644 {
+		if st.Status != "pending" || st.UserCode != "BCDF-GHJK" || st.VerificationURIComplete != "https://console.example.test/enroll?code=BCDF-GHJK" || st.ExpiresAt == "" || modes[i] != 0o600 {
 			t.Fatalf("state %d %+v %o", i, st, modes[i])
 		}
 	}
