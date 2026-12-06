@@ -58,7 +58,9 @@ func (a *agent) enrollRequest(ctx context.Context, c *websocket.Conn) error {
 		a.writeEnrollState(enrollState{Status: "pending", UserCode: p.UserCode, VerificationURIComplete: p.VerificationURIComplete, ExpiresAt: p.ExpiresAt})
 		if p.UserCode != a.enrollCode {
 			a.enrollCode = p.UserCode
-			a.opt.Log.Printf("bot-agent: waiting for approval at %s (expires %s)", p.VerificationURIComplete, p.ExpiresAt)
+			// The code lets anyone signed in approve the host into their own
+			// org, and the journal is readable by more than root (DD z0f9).
+			a.opt.Log.Printf("bot-agent: waiting for approval (expires %s); sudo install.sh check prints the link", p.ExpiresAt)
 		}
 		a.enrollWait = time.Duration(p.Interval) * time.Second
 		return conn.ErrEnrollPending
