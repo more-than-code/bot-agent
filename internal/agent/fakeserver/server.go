@@ -36,6 +36,8 @@ type Server struct {
 	EnrollRequestError string
 	// HelloHostID, when set, replaces HostID in hello_ok.
 	HelloHostID string
+	// Org, when set, is hello_ok.org (v1.32).
+	Org string
 	// Now, when set, is the clock for hello_ok.server_time.
 	Now func() time.Time
 	// RedirectTo, when set, answers every request with 302 and does not upgrade.
@@ -416,7 +418,7 @@ func (s *Server) serveSession(w *wsWriter) {
 			_ = w.write(ctx, protocol.HelloOK{
 				V: protocol.Version, Type: "hello_ok", HostID: hostID,
 				HeartbeatSec: s.Heartbeat, ServerTime: protocol.FormatTime(now),
-				Config: s.Config,
+				Config: s.Config, Org: s.Org,
 			})
 		case "ping":
 			s.mu.Lock()

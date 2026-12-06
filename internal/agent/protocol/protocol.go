@@ -15,7 +15,7 @@ import (
 
 const (
 	Version      = 1
-	AgentVersion = "0.2.22"
+	AgentVersion = "0.2.23"
 	MaxFrame     = 1 << 20
 	MaxSamples   = 5000
 	CmdlineMax   = 1024
@@ -400,6 +400,9 @@ type HelloOK struct {
 	HeartbeatSec int    `json:"heartbeat_sec"`
 	ServerTime   string `json:"server_time"`
 	Config       Config `json:"config"`
+	// Org is the slug of the org that owns the host (v1.32). Older
+	// servers omit it.
+	Org string `json:"org,omitempty"`
 }
 
 // ServerError is error_code unauthenticated or forbidden. Message is never logged.

@@ -1,25 +1,25 @@
 # Install a host
 
-This guide is for an organization owner or admin adding a Linux host to Deploybot. You download a release bundle, run `install.sh` from that directory, and type the join token at a hidden prompt.
+This guide is for an organization owner or admin adding a Linux host to Deploybot. You download a release bundle, run `install.sh` from that directory, and approve the host in the console from the link enrol prints.
 
 Run every command in this guide on the host you are adding, in a terminal on that host or an `ssh -t <host>` session. Do not run them on your own computer.
 
-The installer copies files only from the bundle. It does not download anything. No command here takes the token as an argument, in a file, or on a pipe. Do not print `/etc/bot-agent/env`. That file holds the host credential.
+The installer copies files only from the bundle. It does not download anything. Nothing secret is typed. Do not print `/etc/bot-agent/env`. That file holds the host credential.
 
 ## What you need
 
 - A Linux host with systemd, and root on that host. `uname -m` must print `x86_64` or `aarch64`. The installer calls these `amd64` and `arm64`. It is written for a Debian-family host.
-- A terminal with a tty. From your own machine, `ssh -t <host>` gives you one. Enrol cannot show the hidden prompt without a tty.
+- A terminal on the host. From your own machine, `ssh -t <host>` gives you one, so sudo can ask for your password.
 - Docker on the host, if it will run catalog images or the edge: Docker Engine 20.10 or later (API 1.41). Shared networks need Docker 25 or later (API 1.44). The agent uses the newest API version both sides speak, up to 1.47. A host that runs programs only does not need Docker.
-- An organization and a project in the console. The host joins your organization; each project then gets `metrics` or `deploy` access to it from an org owner or admin. Creating a project, creating a join token and granting host access are done in the console only; there is no MCP tool for them.
-- A join token. In the console, open the organization, then Hosts → Add a host, and create a join token, optionally granting one project access. From a project's Hosts tab, Add a host makes a token that grants that project `deploy`. Only org owners and admins can create tokens. Create it just before you enrol. The token expires, and it can be used once.
+- An organization and a project in the console. The host joins your organization; each project then gets `metrics` or `deploy` access to it from an org owner or admin. Creating a project, approving a new host and granting host access are done in the console only; there is no MCP tool for them.
+- An org owner or admin to approve the host. Enrol prints a link; they open it signed in to the console, on a phone or a computer.
 - The server URL for enrol. Use `wss://<your-api-host>`. A dev server on loopback uses `ws://127.0.0.1:<port>` or `ws://localhost:<port>`, and those commands need `--insecure-dev`.
-- For the policy flags (`--project`, `--image`, `--enable`) and the printed `next:` enrol command, bundle v0.2.7 or later.
+- Bundle v0.2.22 or later (the latest release), for `enroll --approve`, and a Deploybot server with approval enrol (api-v1 v1.70, server v0.2.55 or later).
 - For agent v0.2.5 and later, Deploybot API v0.2.7 or later. An older API marks the host's programs as disabled, and deploys are refused.
 
 ## Enrol with an AI agent
 
-An AI coding agent (Claude Code, Codex CLI, or another) can do every step of this guide for you except one: the join token. The agent prepares the host; you create the token in the console and type it yourself at the hidden enrol prompt. The token never passes through the agent.
+An AI coding agent (Claude Code, Codex CLI, or another) can do every step of this guide for you except one: approving the host. The agent prepares and enrols the host and gives you the `approve:` link; you open it and approve the host yourself.
 
 The agent's steps are in a short runbook of their own: [Enrol a host with an AI agent](enrol-agent.md). Point the agent at it, or at https://deploybot.dev/llms.txt, which links it. For example: "Add my server `<host>` to Deploybot project `<slug>` following https://deploybot.dev/llms.txt."
 
@@ -76,7 +76,7 @@ sudo ./install.sh install --runner --dry-run
 sudo ./install.sh install --runner
 ```
 
-The dry run ends with `summary: dry-run install <version>`. The install ends with `units: disabled`, a `next:` line, and `summary: installed <version>`. The `next:` line is the enrol command with the bundle's absolute path, for example `next: sudo /home/you/bot-agent-vX.Y.Z/install.sh enroll --server '<server URL>' --runner`. Replace `<server URL>` and run it from any directory.
+The dry run ends with `summary: dry-run install <version>`. The install ends with `units: disabled`, a `next:` line, and `summary: installed <version>`. The `next:` line is the enrol command with the bundle's absolute path, for example `next: sudo /home/you/bot-agent-vX.Y.Z/install.sh enroll --server '<server URL>' --runner`. Replace `<server URL>`, add `--approve` (see [Enrol](#enrol)) and run it from any directory.
 
 Install creates the system user and group `bot-agent` (no home, no login shell), installs the agent and `bot-agent.service`, and leaves that unit disabled until enrol. With `--runner` it also installs the helper, the socket, the template unit, the tmpfiles snippet, and `runner.toml`. It creates `/etc/bot-agent` as `root:bot-agent` mode `1770`. The new `runner.toml` is `root:root` mode `0644` and has `enabled = false`. An existing `runner.toml` or `/etc/bot-agent/env` is kept.
 
@@ -327,42 +327,14 @@ sudo systemctl restart bot-agent
 
 ## Enrol
 
-Stay on a tty (`ssh -t <host>`). Dry run first. The dry run does not ask for the token, and it does not start or restart the agent.
+Dry run first. The dry run does not start or restart the agent.
 
 ```bash
-sudo ./install.sh enroll --server 'wss://<your-api-host>' --runner --dry-run
-sudo ./install.sh enroll --server 'wss://<your-api-host>' --runner
-```
-
-The dry run ends with `summary: dry-run enroll`. The real command prompts:
-
-```text
-join token (not echoed):
-```
-
-Type the join token and press Enter. The token is not echoed. It is not an argument of the command.
-
-A server URL with an empty path, or a path of only `/`, is stored with `/agent/v1/ws` appended. Any other path is kept as given. Pass the bare `wss://<your-api-host>` URL.
-
-Success prints `verify: active, NRestarts 0, version <version>`, then `summary: enrolled`. With `--runner` it also prints `verify: runner socket active`. Enrol restarts the agent when it is already active. Otherwise it enables and starts `bot-agent.service`. With `--runner`, or when the helper is already installed, it enables `bot-agent-runner.socket`.
-
-For a dev server, add `--insecure-dev` and use loopback:
-
-```bash
-sudo ./install.sh enroll --server 'ws://127.0.0.1:<port>' --runner --insecure-dev
-```
-
-`ws://localhost:<port>` is the other loopback form. The agent accepts `ws://` only for `127.0.0.1` or `localhost`, and only with `--insecure-dev`. Any other URL must be `wss://`.
-
-Leave `--runner` off when you did not install the helper.
-
-### Enrol without a token (approve in the console)
-
-From bot-agent v0.2.22, with a Deploybot server that has approval enrol (api-v1 v1.70), a host can enrol without a join token. Nothing secret is typed, so an AI agent can run it, and no tty is needed:
-
-```bash
+sudo ./install.sh enroll --server 'wss://<your-api-host>' --runner --approve --dry-run
 sudo ./install.sh enroll --server 'wss://<your-api-host>' --runner --approve
 ```
+
+The dry run ends with `summary: dry-run enroll`. Nothing secret is typed, so an AI agent can run the real command, and it needs no tty.
 
 The host makes its own one-time request secret (kept only in `/etc/bot-agent/env`, never printed), starts the agent and asks the server for approval. Within about 30 seconds it prints two lines and returns:
 
@@ -377,11 +349,25 @@ The request expires after 15 minutes. `sudo ./install.sh check` shows where it s
 
 - `enroll pending <link> expires <time>`: not approved yet;
 - `enroll denied: …` or `enroll expired: …`: run the enrol command again for a new link;
-- no `enroll` line and the host online in the console: enrolled.
+- `enrolled: org <slug>`: enrolled into that organization. If it is not yours, someone else approved the host: run `sudo ./install.sh remove` and enrol again. With a bot-agent or server older than v1.32 (or before the agent's first connection) the line says `enrolled: org unknown …`.
 
-If the server does not offer approval enrol, the command stops the agent, puts the env file back as it was and fails with `this server does not support approval enrol; use a join token`. Use the join-token steps above. `--approve` refuses a host that already has a credential, like any enrol.
+If the server does not offer approval enrol, the command stops the agent, puts the env file back as it was and fails with `this server does not support approval enrol; use a join token`: the server is older than v0.2.55. `--approve` refuses a host that already has a credential.
 
-Host policy (`runner.toml`, `--runner`, `console_policy`) is set on the host exactly as for a token enrol; approving a host never changes it.
+A server URL with an empty path, or a path of only `/`, is stored with `/agent/v1/ws` appended. Any other path is kept as given. Pass the bare `wss://<your-api-host>` URL.
+
+Enrol restarts the agent when it is already active. Otherwise it enables and starts `bot-agent.service`. With `--runner`, or when the helper is already installed, it enables `bot-agent-runner.socket`.
+
+For a dev server, add `--insecure-dev` and use loopback:
+
+```bash
+sudo ./install.sh enroll --server 'ws://127.0.0.1:<port>' --runner --insecure-dev --approve
+```
+
+`ws://localhost:<port>` is the other loopback form. The agent accepts `ws://` only for `127.0.0.1` or `localhost`, and only with `--insecure-dev`. Any other URL must be `wss://`.
+
+Leave `--runner` off when you did not install the helper.
+
+Host policy (`runner.toml`, `--runner`, `console_policy`) is set on the host only; approving a host never changes it.
 
 ## Verify
 
@@ -403,13 +389,13 @@ Both `is-active` commands print `active` when you installed the helper. Without 
 | Symptom | Cause | Fix |
 |---|---|---|
 | `enroll --insecure-dev` exits 2 and the usage line for `enroll` does not list `--insecure-dev` | The bundle is older than v0.2.3. That flag is refused for `enroll` on those bundles. | Download a current release and use that bundle. |
-| `install.sh` exits 2, and its usage text does not list `--project` | The bundle is older than v0.2.7. It does not have the policy flags or the `next:` line. | Download v0.2.7 or later and use that bundle. An AI agent must stop and tell you; it must not hand-write `runner.toml`. |
+| `install.sh` exits 2, and its usage text does not list `--project` or `--approve` | The bundle is older than v0.2.22. | Download the latest release and use that bundle. An AI agent must not hand-write `runner.toml`. |
 | `bundle path has characters that are unsafe to paste into a shell; move the bundle to a plain path` | The bundle directory path has a character other than letters, digits, `. _ / + -`. | Move the bundle folder to a plain path, such as `~/bot-agent-install/`, and run the command again. |
 | The journal contains `expected handshake response status code 101 but got 404` | The server URL does not end in `/agent/v1/ws`. | On v0.2.3 or later, run enrol again with the bare `wss://<your-api-host>` URL. On an older bundle, open `/etc/bot-agent/env` as root and change only `BOT_AGENT_SERVER_URL` so its path is `/agent/v1/ws`, then `sudo systemctl restart bot-agent`. Do not copy the file into chat or into a command. |
-| The journal contains `bot-agent: could not persist enrollment`. The host works until the next restart. | `/etc/bot-agent` is not writable by group `bot-agent`, often because the mode is `0750`. The agent could not save its credential. | `sudo chown root:bot-agent /etc/bot-agent`, then `sudo chmod 1770 /etc/bot-agent`, then `sudo systemctl restart bot-agent`. Enrol again with a new token. |
-| `bot-agent: env file already has a credential`, then `enroll failed` | The host is already enrolled, or the env file still holds a credential. | `sudo systemctl stop bot-agent`, move `/etc/bot-agent/env` aside (do not delete it), then enrol with a new token. |
-| `enroll failed: credential not persisted` | The installer timed out waiting for the credential to replace the join token (up to 30 seconds). | Check that `/etc/bot-agent` is mode `1770` and owner `root:bot-agent`. Then read the journal for the server URL and the handshake. Mint a new token only after the URL and the directory are right. |
-| `enroll failed: agent did not stay up. Run systemctl stop bot-agent, move /etc/bot-agent/env aside, then enroll again` | The agent did not stay active with `NRestarts` 0 after the credential was saved. | Run the two steps in that message, then enrol again with a new token. Keep the moved file. Do not delete it. |
+| The journal contains `bot-agent: could not persist enrollment`. The host works until the next restart. | `/etc/bot-agent` is not writable by group `bot-agent`, often because the mode is `0750`. The agent could not save its credential. | `sudo chown root:bot-agent /etc/bot-agent`, then `sudo chmod 1770 /etc/bot-agent`, then `sudo systemctl restart bot-agent`. Enrol again. |
+| `bot-agent: env file already has a credential`, then `enroll failed` | The host is already enrolled, or the env file still holds a credential. | `sudo systemctl stop bot-agent`, move `/etc/bot-agent/env` aside (do not delete it), then enrol again. |
+| `enroll failed: credential not persisted` | The installer timed out waiting for the agent to save its credential (up to 30 seconds). | Check that `/etc/bot-agent` is mode `1770` and owner `root:bot-agent`. Then read the journal for the server URL and the handshake. Enrol again only after the URL and the directory are right. |
+| `enroll failed: agent did not stay up. Run systemctl stop bot-agent, move /etc/bot-agent/env aside, then enroll again` | The agent did not stay active with `NRestarts` 0 after the credential was saved. | Run the two steps in that message, then enrol again. Keep the moved file. Do not delete it. |
 | The new host's name ends in `-2`, or a higher number | That hostname is already used in the project. A revoked host still holds its name. | The suffix is expected. Revoking the old host does not free the name. |
 | A deploy is refused and the console shows programs disabled | The API is older than v0.2.7 and the agent is v0.2.5 or later. The old API stores this agent's programs report as disabled. | Upgrade the API to v0.2.7 or later, or roll this host back with `sudo ./install.sh rollback`. |
 | `runner.toml allows programs but lists no projects; add projects = ["<slug>"] (from v0.2.8 programs run only for listed projects)` | From v0.2.8 programs run only for listed projects. The policy has programs on and no `projects`. Nothing was changed. | Add `projects = ["<slug>"]` to `/etc/bot-agent/runner.toml` as root, then run the command again. |

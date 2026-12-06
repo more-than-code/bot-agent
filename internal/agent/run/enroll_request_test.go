@@ -104,7 +104,7 @@ func TestEnrollRequestApproved(t *testing.T) {
 		t.Fatalf("waits %v", waits)
 	}
 	for i, st := range seen {
-		if st.Status != "pending" || st.UserCode != "BCDF-GHJK" || st.VerificationURIComplete != "https://console.example.test/enroll?code=BCDF-GHJK" || st.ExpiresAt == "" || modes[i] != 0o644 {
+		if st.Status != "pending" || st.UserCode != "BCDF-GHJK" || st.VerificationURIComplete != "https://console.example.test/enroll?code=BCDF-GHJK" || st.ExpiresAt == "" || modes[i] != 0o600 {
 			t.Fatalf("state %d %+v %o", i, st, modes[i])
 		}
 	}
@@ -119,8 +119,8 @@ func TestEnrollRequestApproved(t *testing.T) {
 		t.Fatal("env file not rewritten")
 	}
 	logs := logBuf.String()
-	if strings.Count(logs, "waiting for approval at https://console.example.test/enroll?code=BCDF-GHJK") != 1 {
-		t.Fatalf("link logged %q", logs)
+	if strings.Count(logs, "waiting for approval (expires ") != 1 || strings.Contains(logs, "BCDF") || strings.Contains(logs, "/enroll?") {
+		t.Fatalf("pending line, or the code in the log: %q", logs)
 	}
 	if strings.Contains(logs, testRequestSecret) || strings.Contains(logs, srv.Credential) {
 		t.Fatal("secret in log")

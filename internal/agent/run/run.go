@@ -344,6 +344,9 @@ type agent struct {
 	// user code last logged (v1.30). Only the session loop touches them.
 	enrollWait time.Duration
 	enrollCode string
+	// loggedOrg is the hello_ok org slug last logged (v1.32). Only the
+	// session loop touches it.
+	loggedOrg string
 	// polling, pollUntil and pollSawNew are the result poller's state,
 	// under mu.
 	polling    bool
