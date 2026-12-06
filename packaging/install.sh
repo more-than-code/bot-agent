@@ -3100,9 +3100,27 @@ read_enroll_state() {
   return 0
 }
 
+# report_enrolled_org is check's line for an enrolled host: the org the
+# server named in its last hello_ok (agent-protocol v1.32, DD cfv3), from
+# the agent's hello marker. The bot-agent user writes the marker, so only a
+# slug in the org slug grammar is printed.
+report_enrolled_org() {
+  _eo=
+  if _eo_mk=$(hello_marker_path) && [ -f "$_eo_mk" ] && [ ! -h "$_eo_mk" ]; then
+    _eo=$(head -c 128 "$_eo_mk" 2>/dev/null | sed -n 's/^org=\([a-z0-9][a-z0-9-]*\)$/\1/p' | head -n 1)
+  fi
+  if [ -n "$_eo" ] && [ "${#_eo}" -le 64 ]; then
+    say "enrolled: org ${_eo}"
+  else
+    say "enrolled: org unknown (no hello yet, or agent or server older than v1.32)"
+  fi
+  _eo=
+}
+
 # report_enroll_state is check's line for a host enrolled by approval.
 report_enroll_state() {
   if env_credential_ready "$ENV_DEST"; then
+    report_enrolled_org
     return 0
   fi
   if ! read_enroll_state; then

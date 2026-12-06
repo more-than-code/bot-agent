@@ -349,7 +349,7 @@ The request expires after 15 minutes. `sudo ./install.sh check` shows where it s
 
 - `enroll pending <link> expires <time>`: not approved yet;
 - `enroll denied: …` or `enroll expired: …`: run the enrol command again for a new link;
-- no `enroll` line and the host online in the console: enrolled.
+- `enrolled: org <slug>`: enrolled into that organization. If it is not yours, someone else approved the host: run `sudo ./install.sh remove` and enrol again. With a bot-agent or server older than v1.32 (or before the agent's first connection) the line says `enrolled: org unknown …`.
 
 If the server does not offer approval enrol, the command stops the agent, puts the env file back as it was and fails with `this server does not support approval enrol; use a join token`: the server is older than v0.2.55. `--approve` refuses a host that already has a credential.
 

@@ -3,9 +3,7 @@ package run
 import (
 	"context"
 	"encoding/json"
-	"os"
 	"path/filepath"
-	"syscall"
 	"time"
 
 	"github.com/more-than-code/bot-agent/internal/agent/agentupgrade"
@@ -222,18 +220,16 @@ func (a *agent) pollUpgrade(ctx context.Context, every time.Duration) {
 	}
 }
 
-// writeHelloMarker touches StateDir/last_hello (0600) after an
-// acknowledged hello. A failure is logged once; the session goes on.
-func (a *agent) writeHelloMarker() {
-	path := filepath.Join(a.cfg.StateDir, helloMarker)
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|syscall.O_NOFOLLOW, 0o600)
-	if err == nil {
-		err = f.Close()
+// writeHelloMarker replaces StateDir/last_hello (0600) after an
+// acknowledged hello. The helper and install.sh read its mtime; its
+// content is org=<slug> (v1.32), or empty when the server sent none. A
+// failure is logged once; the session goes on.
+func (a *agent) writeHelloMarker(org string) {
+	var body []byte
+	if org != "" {
+		body = []byte("org=" + org + "\n")
 	}
-	if err == nil {
-		now := time.Now()
-		err = os.Chtimes(path, now, now)
-	}
+	err := writeFileAtomic(filepath.Join(a.cfg.StateDir, helloMarker), body, 0o600)
 	if err != nil && a.markerOnce.CompareAndSwap(false, true) {
 		a.opt.Log.Printf("bot-agent: could not write the hello marker")
 	}
