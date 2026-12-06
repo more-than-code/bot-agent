@@ -150,7 +150,17 @@ func (a *agent) steady(ctx context.Context, c *websocket.Conn) error {
 	}
 	// v1.20 item 8: the hello is acknowledged. The installer waits for
 	// this marker after a restart; hello carried last_upgrade.
-	a.writeHelloMarker()
+	// v1.32: name the org the host belongs to, in the log and the
+	// marker, so the person setting it up can see where it went (DD cfv3).
+	org := okf.Org
+	if !protocol.ValidOrgSlug(org) {
+		org = ""
+	}
+	if org != "" && org != a.loggedOrg {
+		a.loggedOrg = org
+		a.opt.Log.Printf("bot-agent: connected as host %s in org %s", a.cfg.HostID, org)
+	}
+	a.writeHelloMarker(org)
 	a.markUpgradeSent(upgradeSeq)
 	a.offset = serverNow.Sub(a.opt.Now())
 	a.bo.Reset()

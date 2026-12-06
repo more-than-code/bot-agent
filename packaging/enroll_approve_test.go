@@ -155,3 +155,41 @@ func TestInstallerEnrollApproveRefusals(t *testing.T) {
 		dry.fail(t, "", "dry-run")
 	}
 }
+
+// TestInstallerCheckEnrolledOrg: check on an enrolled host names the org
+// from the hello marker (agent-protocol v1.32, DD cfv3), and prints only a
+// slug in the org slug grammar.
+func TestInstallerCheckEnrolledOrg(t *testing.T) {
+	t.Parallel()
+	rg := newRig(t)
+	bundle := makeBundle(t, "0.2.0")
+	mustInstall(t, bundle, rg, writeOKConfig(t))
+	env := "BOT_AGENT_SERVER_URL=wss://example.invalid/agent/v1/ws\nBOT_AGENT_HOST_ID=h1\nBOT_AGENT_CREDENTIAL_ID=c1\nBOT_AGENT_CREDENTIAL=cred-test-value\n"
+	if err := os.WriteFile(filepath.Join(rg.root, "etc/bot-agent/env"), []byte(env), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	marker := filepath.Join(rg.root, "var/lib/bot-agent/last_hello")
+	if err := os.MkdirAll(filepath.Dir(marker), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const unknown = "enrolled: org unknown (no hello yet, or agent or server older than v1.32)\n"
+	check := runBundle(t, bundle, rg, "", "check")
+	if !strings.Contains(check.stdout, unknown) {
+		check.fail(t, "cred-test-value", "no marker")
+	}
+	for body, want := range map[string]string{
+		"org=acme-1\n":                          "enrolled: org acme-1\n",
+		"":                                      unknown,
+		"org=../x\n":                            unknown,
+		"org=acme\x1b[2J\n":                     unknown,
+		"org=" + strings.Repeat("a", 65) + "\n": unknown,
+	} {
+		if err := os.WriteFile(marker, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		check = runBundle(t, bundle, rg, "", "check")
+		if !strings.Contains(check.stdout, want) || strings.Contains(check.stdout, "\x1b") || strings.Contains(check.stdout, "../x") {
+			check.fail(t, "cred-test-value", "marker "+body)
+		}
+	}
+}

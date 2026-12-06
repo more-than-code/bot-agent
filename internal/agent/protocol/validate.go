@@ -15,6 +15,7 @@ import (
 
 var (
 	projectSlugRE   = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
+	orgSlugRE       = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
 	entrySlugRE     = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,47}$`)
 	deploybotUnitRE = regexp.MustCompile(`^deploybot-[a-z0-9-]{1,64}-[a-z0-9-]{1,48}\.service$`)
 	policyHashRE    = regexp.MustCompile(`^[0-9a-f]{64}$`)
@@ -1219,3 +1220,7 @@ func parseUUID(s string) (string, error) {
 	}
 	return strings.ToLower(s), nil
 }
+
+// ValidOrgSlug reports whether s is an org slug as hello_ok.org carries it
+// (v1.32): the api-v1 org slug grammar, safe to log and print unquoted.
+func ValidOrgSlug(s string) bool { return orgSlugRE.MatchString(s) }
