@@ -16,8 +16,9 @@ import (
 )
 
 // EnrollStateFile is the v1.30 enrol request state in the state directory.
-// It holds only the user code, the approval link, the expiry and a status,
-// none of which is a secret, so install.sh check can show them.
+// It holds the user code, the approval link, the expiry and a status. The
+// code lets any signed-in user approve the host into their own org, so the
+// file is 0600: only the bot-agent user and root (install.sh) read it.
 const EnrollStateFile = "enroll-pending.json"
 
 // errEnrollEnded stops reconnects until the agent is restarted: the
@@ -98,11 +99,11 @@ func (a *agent) enrollRequest(ctx context.Context, c *websocket.Conn) error {
 	}
 }
 
-// writeEnrollState replaces the state file (0644) through a temporary file.
+// writeEnrollState replaces the state file (0600) through a temporary file.
 func (a *agent) writeEnrollState(st enrollState) {
 	b, err := json.Marshal(st)
 	if err == nil {
-		err = writeFileAtomic(filepath.Join(a.cfg.StateDir, EnrollStateFile), append(b, '\n'), 0o644)
+		err = writeFileAtomic(filepath.Join(a.cfg.StateDir, EnrollStateFile), append(b, '\n'), 0o600)
 	}
 	if err != nil {
 		a.opt.Log.Printf("bot-agent: could not write the enrol state")
