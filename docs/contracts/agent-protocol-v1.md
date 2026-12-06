@@ -830,3 +830,11 @@ A value-only env change used to be reported `unchanged` (rule 11 compares digest
 1. The server ignores keys of `hello.programs` it does not know instead of storing the host's programs as disabled. A key it knows is still validated (wrong type, bad slug, limits, nested objects), and `project_listed` stays refused.
 2. The release-order sentences of v1.28 item 3 and v1.29 item 4 stay as history: they hold for APIs before this one. From server v0.2.55 on, a new agent flag needs no release order, as long as the server is not rolled back below it.
 3. Server-to-agent keys (`config`, task specs) stay strict in the agent; the server gates them on hello flags.
+
+## v1.32 the host names the org it joined (2026-12-06, approved spec `docs/spec-enrol-joined-org.md` rev 1 in bot-agent, Joe "Approve as written"; Defect Drainer DEF-20261205-approval-enrol-anyone-who-sees-the-code-cfv3; no api-v1 change, no migration, no release order; in server v0.2.56 and bot-agent v0.2.23)
+
+1. **`hello_ok`** gains `"org"`: the slug of the org that owns the host, `^[a-z0-9][a-z0-9-]{0,63}$` (the api-v1 org slug grammar). A v1.32 server always sends it; an org rename changes it on the host's next connection. The agent still sees no org id, member or project beyond what it already sees.
+2. **Agent:** reads `org`; absent (older server) or not matching the grammar means "unknown" and is never printed. When the slug differs from the last one it logged in this process, it logs once `bot-agent: connected as host <host_id> in org <slug>`.
+3. **`last_hello` marker:** same path, owner, mode (`0600`) and timing (touched after each acknowledged hello); its content is `org=<slug>\n`, or empty when the org is unknown. Written `O_NOFOLLOW` and atomically through a temporary file, so the helper's mtime check is unchanged. The helper does not read the content.
+4. **`install.sh check`:** with the credential in place, prints `enrolled: org <slug>` for a valid `org=` line, or `enrolled: org unknown (no hello yet, or agent or server older than v1.32)` otherwise; the value is checked against the slug grammar before printing.
+5. Older agents ignore `org` (unknown `hello_ok` fields are ignored). No new helper verb or privilege; `runner.toml` unchanged.
