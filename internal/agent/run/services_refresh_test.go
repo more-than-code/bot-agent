@@ -109,6 +109,12 @@ func (c *fakeClock) nowOffset() time.Duration {
 	return c.now.Sub(c.start)
 }
 
+// waitBound is how long a refreshRun helper waits on the real clock for the
+// agent to reach a state. It is a failure bound only: a passing wait returns
+// as soon as the state holds. The race build on a loaded machine can take
+// more than 5 seconds to reach the next arm (DD 4yb5).
+const waitBound = 30 * time.Second
+
 // refreshRun is one enrolled session on a fake clock. Metrics and process
 // paces are a day, and the server heartbeat is 120s, so a 60s discovery
 // interval is always the next arm.
@@ -187,7 +193,7 @@ func (r *refreshRun) until(t *testing.T, at time.Duration) {
 
 func (r *refreshRun) untilAt(t *testing.T, deadline time.Time) {
 	t.Helper()
-	limit := time.Now().Add(5 * time.Second)
+	limit := time.Now().Add(waitBound)
 	for time.Now().Before(limit) {
 		if r.clk.armed(deadline) {
 			return
@@ -204,7 +210,7 @@ func (r *refreshRun) untilAt(t *testing.T, deadline time.Time) {
 // the deadline the loop is actually waiting on.
 func (r *refreshRun) awaitArm(t *testing.T) time.Time {
 	t.Helper()
-	limit := time.Now().Add(5 * time.Second)
+	limit := time.Now().Add(waitBound)
 	for time.Now().Before(limit) {
 		r.clk.mu.Lock()
 		var at time.Time
@@ -258,14 +264,16 @@ func (r *refreshRun) drops() int {
 // is visible to the test.
 func (r *refreshRun) wantLog(t *testing.T, line string) {
 	t.Helper()
-	limit := time.Now().Add(5 * time.Second)
+	limit := time.Now().Add(waitBound)
 	for time.Now().Before(limit) {
 		if strings.Contains(r.log.String(), line) {
 			return
 		}
 		time.Sleep(2 * time.Millisecond)
 	}
-	t.Fatalf("log %s", redactLog(&r.log, r.token, r.srv.Credential))
+	t.Fatalf("no log line %q (now %s waits %v) frames %v log %s", line,
+		r.clk.nowOffset(), r.clk.waitOffsets(),
+		frameTypes(r.srv.Frames()), redactLog(&r.log, r.token, r.srv.Credential))
 }
 
 func (r *refreshRun) wantServices(t *testing.T, n int) {
@@ -274,7 +282,7 @@ func (r *refreshRun) wantServices(t *testing.T, n int) {
 	if got == n {
 		return
 	}
-	if got > n || !r.srv.WaitType("services", n, 2*time.Second) || r.services() != n {
+	if got > n || !r.srv.WaitType("services", n, waitBound) || r.services() != n {
 		t.Fatalf("services=%d want %d; %v log %s", r.services(), n, frameTypes(r.srv.Frames()), redactLog(&r.log, r.token, r.srv.Credential))
 	}
 }
