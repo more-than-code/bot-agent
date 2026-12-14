@@ -110,10 +110,7 @@ func (a *agent) runAdmitted(ctx context.Context, w *writer, task protocol.Task) 
 	case !ok:
 		_ = w.Send(ctx, rej)
 	case detached:
-		// late is worked out before keepDetached may drop the record.
-		out := a.withLate(res)
-		a.keepDetached(res)
-		a.sendCurrent(out)
+		a.sendDetachedResult(res)
 	default:
 		a.storeResult(res)
 		_ = w.Send(ctx, res)
