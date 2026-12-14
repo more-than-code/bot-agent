@@ -40,18 +40,32 @@ func (c *fakeClock) Now() time.Time {
 	return c.now
 }
 
-func (c *fakeClock) After(d time.Duration) <-chan time.Time {
+// After registers a wait; its stop removes it. The loop stops a wait it no
+// longer selects on, so armed sees only the loop's live wait and a test
+// cannot advance between the loop's Now and its next After (DD p4dj).
+func (c *fakeClock) After(d time.Duration) (<-chan time.Time, func()) {
 	ch := make(chan time.Time, 1)
 	c.mu.Lock()
 	now := c.now
 	if d <= 0 {
 		c.mu.Unlock()
 		ch <- now
-		return ch
+		return ch, func() {}
 	}
 	c.waits = append(c.waits, clockWait{at: now.Add(d), ch: ch})
 	c.mu.Unlock()
-	return ch
+	return ch, func() { c.stop(ch) }
+}
+
+func (c *fakeClock) stop(ch chan time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for i, w := range c.waits {
+		if w.ch == ch {
+			c.waits = append(c.waits[:i], c.waits[i+1:]...)
+			return
+		}
+	}
 }
 
 func (c *fakeClock) advanceBy(d time.Duration) {
@@ -205,9 +219,8 @@ func (r *refreshRun) untilAt(t *testing.T, deadline time.Time) {
 		frameTypes(r.srv.Frames()), redactLog(&r.log, r.token, r.srv.Credential))
 }
 
-// awaitArm waits until the loop is armed. A pong or metrics ack can leave
-// more than one waiter; the fake stop is a no-op, so those leftovers share
-// the deadline the loop is actually waiting on.
+// awaitArm waits until the loop is armed, and returns the deadline of its
+// wait. The loop stops a wait it leaves, so only its live one is listed.
 func (r *refreshRun) awaitArm(t *testing.T) time.Time {
 	t.Helper()
 	limit := time.Now().Add(waitBound)
