@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -293,5 +294,108 @@ func TestPolicyRunPrevNotInEtc(t *testing.T) {
 		if fi, _ := os.Stat(policyPrevPath(e.root)); fi.Mode().Perm() != 0o600 {
 			t.Fatalf("%s: .prev mode %v", kind, fi.Mode())
 		}
+	}
+}
+
+// The group is kept as well as the mode: a 0640 root:bot-agent runner.toml
+// must stay readable to the agent after an apply.
+func TestPolicyFileOwner(t *testing.T) {
+	e := newUpEnv(t, managedOn)
+	if err := os.Chmod(e.sys.Policy, 0o660); err != nil {
+		t.Fatal(err)
+	}
+	mode, gid := policyFileOwner(e.sys.Policy)
+	fi, _ := os.Stat(e.sys.Policy)
+	if mode != 0o640 || gid != int(fi.Sys().(*syscall.Stat_t).Gid) {
+		t.Fatalf("mode %v gid %d", mode, gid)
+	}
+	if mode, gid := policyFileOwner(filepath.Join(e.root, "missing")); mode != 0o644 || gid != 0 {
+		t.Fatalf("missing: %v %d", mode, gid)
+	}
+}
+
+// As root, apply and rollback keep runner.toml's group (owner root). The
+// change gates run as a non-root user, where chown to another group is not
+// possible; the release check and the reviewer run this as root.
+func TestPolicyRunKeepsGroupAsRoot(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("needs root to chown")
+	}
+	const agentGID = 4242
+	for _, hello := range []bool{true, false} {
+		e, base, next, _ := policyRunEnv(t, hello)
+		if err := os.Chown(e.sys.Policy, 0, agentGID); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(e.sys.Policy, 0o640); err != nil {
+			t.Fatal(err)
+		}
+		res, err := PolicyRun(context.Background(), base, next, e.sys)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fi, _ := os.Stat(e.sys.Policy)
+		st := fi.Sys().(*syscall.Stat_t)
+		if st.Uid != 0 || st.Gid != agentGID || fi.Mode().Perm() != 0o640 {
+			t.Fatalf("hello=%v %s: %d:%d %v", hello, res.Outcome, st.Uid, st.Gid, fi.Mode().Perm())
+		}
+	}
+}
+
+// Recover leaves runner.toml alone and records changed when the journal or
+// .prev cannot be trusted.
+func TestPolicyRecoverRefusals(t *testing.T) {
+	cases := []struct {
+		name  string
+		setup func(e *upEnv, base string)
+	}{
+		{"unparsable journal", func(e *upEnv, _ string) {
+			if err := os.WriteFile(policyJournalPath(e.root), []byte("{"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"journal bad hash", func(e *upEnv, _ string) {
+			if err := os.WriteFile(policyJournalPath(e.root), []byte(`{"base_hash":"x","new_hash":"y"}`), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"missing prev", func(e *upEnv, _ string) {
+			if err := os.Remove(policyPrevPath(e.root)); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"prev not the base", func(e *upEnv, _ string) {
+			if err := os.WriteFile(policyPrevPath(e.root), []byte(managedOn+"# other\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"prev is a link", func(e *upEnv, _ string) {
+			if err := os.Remove(policyPrevPath(e.root)); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(e.sys.Policy, policyPrevPath(e.root)); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			e, base, _, restarts := killedRun(t)
+			tc.setup(e, base)
+			before, _ := os.ReadFile(e.sys.Policy)
+			res, err := PolicyRecover(e.sys)
+			if err != nil || res.Outcome != hostpolicy.OutcomeFailed || res.Reason != hostpolicy.ReasonChanged {
+				t.Fatalf("%+v %v", res, err)
+			}
+			if after, _ := os.ReadFile(e.sys.Policy); string(after) != string(before) {
+				t.Fatal("runner.toml changed")
+			}
+			if len(*restarts) != 0 {
+				t.Fatalf("restarted %q", *restarts)
+			}
+			if _, err := os.Lstat(policyJournalPath(e.root)); !os.IsNotExist(err) {
+				t.Fatal("journal left")
+			}
+		})
 	}
 }

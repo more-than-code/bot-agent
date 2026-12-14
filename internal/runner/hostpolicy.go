@@ -308,7 +308,7 @@ func policyRun(ctx context.Context, baseHash, newHash string, sys Sys) hostpolic
 	if !policy.FromBytes(next, sys.Passwd, sys.Group, sys.execFS).ConsoleManaged() {
 		return failed(hostpolicy.ReasonChanged, baseHash)
 	}
-	mode := policyFileMode(path)
+	mode, gid := policyFileOwner(path)
 	if err := ensurePrivateDir(PolicyStateDir(sys.Root)); err != nil {
 		return failed(hostpolicy.ReasonWrite, baseHash)
 	}
@@ -319,7 +319,7 @@ func policyRun(ctx context.Context, baseHash, newHash string, sys Sys) hostpolic
 	if err := atomicWrite(policyJournalPath(sys.Root), j, 0o600); err != nil {
 		return failed(hostpolicy.ReasonWrite, baseHash)
 	}
-	if err := atomicWrite(path, next, mode); err != nil {
+	if err := atomicWriteGroup(path, next, mode, gid); err != nil {
 		return failed(hostpolicy.ReasonWrite, baseHash)
 	}
 	started := sys.clock()
@@ -333,14 +333,14 @@ func policyRun(ctx context.Context, baseHash, newHash string, sys Sys) hostpolic
 		sys.logf("bot-agent-runner: policy-run %s", hostpolicy.OutcomeSucceeded)
 		return hostpolicy.Result{Outcome: hostpolicy.OutcomeSucceeded, Hash: newHash}
 	}
-	return policyRollback(sys, path, old, mode, reason)
+	return policyRollback(sys, path, old, mode, gid, reason)
 }
 
 // policyRollback puts the previous file back and restarts, on a fresh
 // context: the run's own context may already be cancelled by SIGTERM. It
 // does not wait for a hello: with the server down no agent can say one.
-func policyRollback(sys Sys, path string, old []byte, mode os.FileMode, reason string) hostpolicy.Result {
-	if err := atomicWrite(path, old, mode); err != nil {
+func policyRollback(sys Sys, path string, old []byte, mode os.FileMode, gid int, reason string) hostpolicy.Result {
+	if err := atomicWriteGroup(path, old, mode, gid); err != nil {
 		sys.logf("bot-agent-runner: policy-run %s %s", hostpolicy.OutcomeFailed, hostpolicy.ReasonWrite)
 		return hostpolicy.Result{Outcome: hostpolicy.OutcomeFailed, Reason: hostpolicy.ReasonWrite, Hash: sha256Hex(old)}
 	}
@@ -378,17 +378,24 @@ func policyRecover(sys Sys) hostpolicy.Result {
 	if err != nil || sha256Hex(old) != j.BaseHash {
 		return changed(j.NewHash)
 	}
-	return policyRollback(sys, path, old, policyFileMode(path), hostpolicy.ReasonNotReconnected)
+	mode, gid := policyFileOwner(path)
+	return policyRollback(sys, path, old, mode, gid, hostpolicy.ReasonNotReconnected)
 }
 
-// policyFileMode is runner.toml's permission bits less group and world
-// write, so an owner's 0600 or 0640 stays; 0644 when it cannot be read.
-func policyFileMode(path string) os.FileMode {
+// policyFileOwner is runner.toml's permission bits less group and world
+// write, and its group, so an owner's 0640 root:bot-agent stays readable to
+// the agent and 0600 stays private. The owner is always root. 0644 root:root
+// when it cannot be read.
+func policyFileOwner(path string) (os.FileMode, int) {
 	fi, err := os.Lstat(path)
 	if err != nil || !fi.Mode().IsRegular() {
-		return 0o644
+		return 0o644, 0
 	}
-	return fi.Mode().Perm() &^ 0o022
+	gid := 0
+	if st, ok := fi.Sys().(*syscall.Stat_t); ok {
+		gid = int(st.Gid)
+	}
+	return fi.Mode().Perm() &^ 0o022, gid
 }
 
 // waitHello waits up to HelloWait for the agent's hello marker to have an

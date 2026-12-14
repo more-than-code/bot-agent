@@ -1,6 +1,6 @@
 # Spec: harden the console host-policy apply in the root helper
 
-DD vi4g (DEF-20261123-host-policy-apply-runner-toml-forced-to-vi4g). Tier 3: it changes what `bot-agent-runner policy-run` does as root (`internal/runner/hostpolicy.go`). No protocol change (agent-protocol v1.22 shapes and result values stay). Status: approved by Joe on 2026-12-14 ("Approve both"); built in the same PR.
+DD vi4g (DEF-20261123-host-policy-apply-runner-toml-forced-to-vi4g). Tier 3: it changes what `bot-agent-runner policy-run` does as root (`internal/runner/hostpolicy.go`). No protocol change (agent-protocol v1.22 shapes and result values stay). Status: approved by Joe on 2026-12-14 ("Approve both"); built in the same PR. Item 1 was amended after review (keep the group); the amendment waits for Joe's approval.
 
 Found in the 2026-11-23 security review; none of the four gives privilege. Checked against dev on 2026-12-14: all four are still as described.
 
@@ -8,7 +8,7 @@ Found in the 2026-11-23 security review; none of the four gives privilege. Check
 
 `policyRun` writes the new file and the rollback with `atomicWrite(path, …, 0o644)`. The loader accepts `0600` and `0640`, so an owner who kept runner.toml private finds it world-readable after the first console apply.
 
-Change: `Lstat` the current file before the write (it is already read with `readSmallNoFollow`) and write with its permission bits minus group and world write (`mode &^ 0o022`); if the stat fails, keep `0o644`. Owner and group stay as `atomicWrite` sets them today (root).
+Change: `Lstat` the current file before the write (it is already read with `readSmallNoFollow`) and write with its permission bits minus group and world write (`mode &^ 0o022`); if the stat fails, keep `0o644`. The owner stays root. **Amended 2026-12-14 after review:** the old file's group is kept too (`root:<group>`), on apply, rollback and recovery. Writing it as `root:root` would make a `0640 root:bot-agent` file, the only private mode an apply can reach (the agent must read the file to report `console_policy`), unreadable to the agent: programs and images would turn off while the apply still recorded `succeeded`. `0644` and `root:root` remain the fallback when the stat fails.
 
 ## 2. The helper waits on a fixed hello marker path
 
@@ -33,7 +33,7 @@ Change: keep `.prev` as `/var/lib/bot-agent-runner/policy/runner.toml.prev` (roo
 
 ## Tests (internal/runner, as a non-root user with the test Sys)
 
-1. A `0600` and a `0640` runner.toml keep their mode after apply and after rollback; a `0664` one becomes `0644`.
+1. A `0600` and a `0640` runner.toml keep their mode after apply and after rollback; a `0664` one becomes `0644`; as root, a `0640 root:<gid>` file keeps its group after both.
 2. A custom `BOT_AGENT_STATE_DIR` marker counts as the hello; a bad value (relative, `..`, odd characters) falls back to the default.
 3. A journal with runner.toml at `new_hash` is rolled back on the next run with `not_reconnected`; with another hash it records `changed` and leaves the file; a cancelled context still rolls back.
 4. A link or directory at the old `/etc/bot-agent/runner.toml.prev` no longer makes the apply fail; `.prev` is written under the policy state directory.
