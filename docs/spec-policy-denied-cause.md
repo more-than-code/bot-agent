@@ -1,6 +1,6 @@
 # Spec: say why an image task was refused under the host policy (agent-protocol v1.33)
 
-DD 22cv (DEF-20261126-agent-sends-bare-policy-denied-for-five-22cv). Tier 3: agent-protocol change. Pairs a bot-agent PR and a bot-control-plane PR. Status: waiting for Joe's approval; no code yet.
+DD 22cv (DEF-20261126-agent-sends-bare-policy-denied-for-five-22cv). Tier 3: agent-protocol change. Pairs a bot-agent PR and a bot-control-plane PR. Status: approved by Joe on 2026-12-14 ("Approve both"); the agent half is built in bot-agent PR 48.
 
 ## Problem
 

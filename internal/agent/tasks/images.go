@@ -106,6 +106,25 @@ func BadSpecField(task protocol.Task, pol policy.Policy) string {
 	return field
 }
 
+// PolicyCause is the task_reject cause (agent-protocol v1.33) of an image
+// task that ParseImage refuses with policy_denied: which host check failed,
+// one of the protocol.Cause values. "" when the task is not refused with
+// policy_denied.
+func PolicyCause(task protocol.Task, pol policy.Policy) string {
+	if task.Service != nil {
+		return ""
+	}
+	req, code, cause := parseImage(task, pol)
+	scrubImage(&req)
+	if code != "policy_denied" || !protocol.ValidRejectCause(cause) {
+		return ""
+	}
+	return cause
+}
+
+// parseImage returns the request, the refusal code and its detail: the
+// failing key for bad_spec (BadSpecField), the cause for policy_denied
+// (PolicyCause).
 func parseImage(task protocol.Task, pol policy.Policy) (ImageReq, string, string) {
 	if len(task.Spec) == 0 || len(task.Spec) > protocol.MaxFrame {
 		return ImageReq{}, "bad_spec", ""
@@ -163,9 +182,9 @@ func parseDeploy(raw []byte, pol policy.Policy, rollback bool) (ImageReq, string
 		scrubBody(&body)
 		return ImageReq{}, "bad_spec", field
 	}
-	if code := policyAndProject(pol, *body.Project); code != "" {
+	if cause := policyAndProject(pol, *body.Project); cause != "" {
 		scrubBody(&body)
-		return ImageReq{}, code, ""
+		return ImageReq{}, "policy_denied", cause
 	}
 	req := ImageReq{
 		Project: *body.Project, Entry: *body.Entry, Spec: body.Spec,
@@ -185,15 +204,15 @@ func parseDeploy(raw []byte, pol policy.Policy, rollback bool) (ImageReq, string
 	if field := deployFields(req); field != "" {
 		return req, "bad_spec", field
 	}
-	if code := imagePattern(pol, req); code != "" {
-		return req, code, ""
+	if cause := imagePattern(pol, req); cause != "" {
+		return req, "policy_denied", cause
 	}
-	if code := sharedNetworks(pol, req); code != "" {
-		return req, code, ""
+	if cause := sharedNetworks(pol, req); cause != "" {
+		return req, "policy_denied", cause
 	}
 	// v1.21 item 3: network "host" only for a host_network_projects slug.
 	if req.Spec.HostNetwork() && !pol.HostNetworkAllowed(req.Project) {
-		return req, "policy_denied", ""
+		return req, "policy_denied", protocol.CauseHostNetwork
 	}
 	return req, "", ""
 }
@@ -223,10 +242,11 @@ func missingDeployKey(body deployBody) string {
 
 // sharedNetworks is the v1.13 pre-check: every spec network is defined in
 // the policy and lists the task's project. The shape was checked by Validate.
+// It returns the policy_denied cause, or "".
 func sharedNetworks(pol policy.Policy, req ImageReq) string {
 	for _, name := range req.Spec.Networks {
 		if !pol.NetworkAllowed(name, req.Project) {
-			return "policy_denied"
+			return protocol.CauseSharedNetwork
 		}
 	}
 	return ""
@@ -248,8 +268,8 @@ func parseEntry(raw []byte, pol policy.Policy) (ImageReq, string, string) {
 	if body.Entry == nil {
 		return ImageReq{}, "bad_spec", "entry"
 	}
-	if code := policyAndProject(pol, *body.Project); code != "" {
-		return ImageReq{}, code, ""
+	if cause := policyAndProject(pol, *body.Project); cause != "" {
+		return ImageReq{}, "policy_denied", cause
 	}
 	req := ImageReq{Project: *body.Project, Entry: *body.Entry}
 	if !images.ValidEntry(req.Entry) {
@@ -277,8 +297,8 @@ func parseLogs(raw []byte, pol policy.Policy) (ImageReq, string, string) {
 	case body.Lines == nil:
 		return ImageReq{}, "bad_spec", "lines"
 	}
-	if code := policyAndProject(pol, *body.Project); code != "" {
-		return ImageReq{}, code, ""
+	if cause := policyAndProject(pol, *body.Project); cause != "" {
+		return ImageReq{}, "policy_denied", cause
 	}
 	req := ImageReq{Project: *body.Project, Entry: *body.Entry, Lines: *body.Lines}
 	if !images.ValidEntry(req.Entry) {
@@ -290,12 +310,13 @@ func parseLogs(raw []byte, pol policy.Policy) (ImageReq, string, string) {
 	return req, "", ""
 }
 
+// policyAndProject returns the policy_denied cause, or "".
 func policyAndProject(pol policy.Policy, project string) string {
 	if !pol.ImagesEnabled() {
-		return "policy_denied"
+		return protocol.CauseImagesOff
 	}
 	if !projectListed(pol.Projects, project) {
-		return "policy_denied"
+		return protocol.CauseProject
 	}
 	return ""
 }
@@ -359,17 +380,18 @@ func authOK(a *images.RegistryAuth) bool {
 	return true
 }
 
+// imagePattern returns the policy_denied cause, or "".
 func imagePattern(pol policy.Policy, req ImageReq) string {
 	ref, err := images.Parse(req.Spec.Image)
 	if err != nil || !images.Match(ref, pol.Images) {
-		return "policy_denied"
+		return protocol.CauseImage
 	}
 	if req.Digest == "" {
 		return ""
 	}
 	pinned, err := images.Parse(ref.Name + "@" + req.Digest)
 	if err != nil || !images.Match(pinned, pol.Images) {
-		return "policy_denied"
+		return protocol.CauseDigest
 	}
 	return ""
 }

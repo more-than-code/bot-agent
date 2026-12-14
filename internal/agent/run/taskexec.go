@@ -180,9 +180,17 @@ func (a *agent) execute(ctx context.Context, task protocol.Task) (protocol.TaskR
 		if code == "bad_spec" && tasks.ImageKind(task.Kind) {
 			rej.Field = tasks.BadSpecField(task, a.policy)
 		}
-		if rej.Field != "" {
+		// agent-protocol v1.33: an image policy_denied names which host
+		// check refused it, from a fixed set.
+		if code == "policy_denied" && tasks.ImageKind(task.Kind) {
+			rej.Cause = tasks.PolicyCause(task, a.policy)
+		}
+		switch {
+		case rej.Field != "":
 			a.opt.Log.Printf("bot-agent: task_reject code=%s field=%s", quoteLog(code), quoteLog(rej.Field))
-		} else {
+		case rej.Cause != "":
+			a.opt.Log.Printf("bot-agent: task_reject code=%s cause=%s", quoteLog(code), rej.Cause)
+		default:
 			a.opt.Log.Printf("bot-agent: task_reject code=%s", quoteLog(code))
 		}
 		return rej, protocol.TaskResult{}, false
