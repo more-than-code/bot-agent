@@ -406,6 +406,9 @@ func TestPolicyRecoverRefusals(t *testing.T) {
 // DD izgz item 1: a rollback that cannot write the previous file back
 // reports the hash on disk and keeps the journal; the next recover retries.
 func TestPolicyRollbackWriteFailureKeepsJournal(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores the read-only directory this test relies on")
+	}
 	e, base, next, _ := policyRunEnv(t, false)
 	dir := filepath.Dir(e.sys.Policy)
 	inner := e.sys.Systemctl

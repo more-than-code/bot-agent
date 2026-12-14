@@ -389,8 +389,10 @@ func policyRecover(sys Sys) (hostpolicy.Result, bool) {
 		return changed(sha256Hex(cur))
 	}
 	// Already at the base hash: the previous file is back (a recover whose
-	// result.json was lost, or a run killed before its write). bot-agent
-	// already runs it, so there is no second restart (DD izgz).
+	// result.json was lost, a run killed before its write, or one killed
+	// between the rollback write and its restart). There is no restart here
+	// (spec DD izgz item 2): in the last case bot-agent keeps the new file
+	// loaded until its next restart, which the next apply or upgrade does.
 	if sha256Hex(cur) == j.BaseHash {
 		sys.logf("bot-agent-runner: policy-run recover %s %s", hostpolicy.OutcomeRolledBack, hostpolicy.ReasonNotReconnected)
 		return hostpolicy.Result{Outcome: hostpolicy.OutcomeRolledBack, Reason: hostpolicy.ReasonNotReconnected, Hash: j.BaseHash}, false
