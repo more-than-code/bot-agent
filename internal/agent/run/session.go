@@ -359,7 +359,7 @@ func (a *agent) hostFilesEvery() time.Duration {
 
 func (a *agent) arm(d time.Duration) (<-chan time.Time, func()) {
 	if a.opt.After != nil {
-		return a.opt.After(d), func() {}
+		return a.opt.After(d)
 	}
 	timer := time.NewTimer(d)
 	return timer.C, func() { timer.Stop() }
