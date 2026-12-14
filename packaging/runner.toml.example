@@ -43,7 +43,7 @@ max_programs = 20
 # Deploybot console's host Policy tab. Every other key stays yours: the
 # console cannot change run_as, dirs, exec_allow, allow_shell, shared
 # networks, host_files, agent_upgrade or this key. An apply keeps
-# runner.toml.prev, restarts bot-agent and puts the previous file back when
+# /var/lib/bot-agent-runner/policy/runner.toml.prev, restarts bot-agent and puts the previous file back when
 # the agent does not reconnect within 90 seconds. Image patterns are shown to
 # org owners and admins while this is on.
 # console_policy = true

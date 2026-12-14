@@ -170,10 +170,12 @@ func TestInstallerHelloMarkerStateDirFromEnv(t *testing.T) {
 		ok      bool
 		line    string
 	}{
-		"plain":       {"BOT_AGENT_STATE_DIR=/srv/agent-state\n", "/srv/agent-state", true, "verify: hello acknowledged"},
-		"quoted":      {"export BOT_AGENT_STATE_DIR = \"/srv/agent-state/\"\n", "/srv/agent-state", true, "verify: hello acknowledged"},
-		"last wins":   {"BOT_AGENT_STATE_DIR=/srv/old\nBOT_AGENT_STATE_DIR=/srv/agent-state\n", "/srv/agent-state", true, "verify: hello acknowledged"},
-		"empty":       {"BOT_AGENT_STATE_DIR=\n", "/var/lib/bot-agent", true, "verify: hello acknowledged"},
+		"plain":     {"BOT_AGENT_STATE_DIR=/srv/agent-state\n", "/srv/agent-state", true, "verify: hello acknowledged"},
+		"quoted":    {"export BOT_AGENT_STATE_DIR = \"/srv/agent-state/\"\n", "/srv/agent-state", true, "verify: hello acknowledged"},
+		"last wins": {"BOT_AGENT_STATE_DIR=/srv/old\nBOT_AGENT_STATE_DIR=/srv/agent-state\n", "/srv/agent-state", true, "verify: hello acknowledged"},
+		"empty":     {"BOT_AGENT_STATE_DIR=\n", "/var/lib/bot-agent", true, "verify: hello acknowledged"},
+		// DD izgz: an empty last assignment is the default, as systemd gives the agent.
+		"later empty": {"BOT_AGENT_STATE_DIR=/srv/agent-state\nBOT_AGENT_STATE_DIR=\n", "/var/lib/bot-agent", true, "verify: hello acknowledged"},
 		"not default": {"BOT_AGENT_STATE_DIR=/srv/agent-state\n", "/var/lib/bot-agent", false, "verify: no hello after restart"},
 		"relative":    {"BOT_AGENT_STATE_DIR=state\n", "/var/lib/bot-agent", false, "BOT_AGENT_STATE_DIR in the env file is not a plain absolute path"},
 		"dotdot":      {"BOT_AGENT_STATE_DIR=/srv/../etc\n", "/var/lib/bot-agent", false, "BOT_AGENT_STATE_DIR in the env file is not a plain absolute path"},

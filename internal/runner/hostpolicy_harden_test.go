@@ -57,6 +57,9 @@ func TestHelloMarkerPath(t *testing.T) {
 		{"BOT_AGENT_STATE_DIR=/srv/agent\n", "srv/agent/last_hello"},
 		{"# c\nexport BOT_AGENT_STATE_DIR = \"/srv/a+b_c.d/\"\n", "srv/a+b_c.d/last_hello"},
 		{"BOT_AGENT_STATE_DIR=/one\nBOT_AGENT_STATE_DIR=\nBOT_AGENT_STATE_DIR=/two\n", "two/last_hello"},
+		// DD izgz: an empty last assignment is the default, as systemd gives
+		// the agent.
+		{"BOT_AGENT_STATE_DIR=/srv/a\nBOT_AGENT_STATE_DIR=\n", "var/lib/bot-agent/last_hello"},
 		{"BOT_AGENT_STATE_DIR=relative\n", "var/lib/bot-agent/last_hello"},
 		{"BOT_AGENT_STATE_DIR=/srv/../etc\n", "var/lib/bot-agent/last_hello"},
 		{"BOT_AGENT_STATE_DIR=/srv/..\n", "var/lib/bot-agent/last_hello"},
@@ -397,5 +400,91 @@ func TestPolicyRecoverRefusals(t *testing.T) {
 				t.Fatal("journal left")
 			}
 		})
+	}
+}
+
+// DD izgz item 1: a rollback that cannot write the previous file back
+// reports the hash on disk and keeps the journal; the next recover retries.
+func TestPolicyRollbackWriteFailureKeepsJournal(t *testing.T) {
+	e, base, next, _ := policyRunEnv(t, false)
+	dir := filepath.Dir(e.sys.Policy)
+	inner := e.sys.Systemctl
+	calls := 0
+	e.sys.Systemctl = func(ctx context.Context, args []string) (string, error) {
+		calls++
+		if calls == 1 {
+			// After the new file is in place, the directory turns read-only.
+			if err := os.Chmod(dir, 0o555); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return inner(ctx, args)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+	res, err := PolicyRun(context.Background(), base, next, e.sys)
+	if err != nil || res.Outcome != hostpolicy.OutcomeFailed || res.Reason != hostpolicy.ReasonWrite || res.Hash != next {
+		t.Fatalf("%+v %v", res, err)
+	}
+	if _, err := os.Lstat(policyJournalPath(e.root)); err != nil {
+		t.Fatal("journal removed")
+	}
+	if err := os.Chmod(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	res, err = PolicyRecover(e.sys)
+	if err != nil || res.Outcome != hostpolicy.OutcomeRolledBack || res.Hash != base || e.policyHash() != base {
+		t.Fatalf("retry %+v %v", res, err)
+	}
+	if _, err := os.Lstat(policyJournalPath(e.root)); !os.IsNotExist(err) {
+		t.Fatal("journal left after the retry")
+	}
+}
+
+// DD izgz item 2: runner.toml already back at the base hash (a recover
+// whose result.json was lost) is rolled_back, with no second restart.
+func TestPolicyRecoverAlreadyAtBase(t *testing.T) {
+	e, base, _, restarts := killedRun(t)
+	prev, err := os.ReadFile(policyPrevPath(e.root))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(e.sys.Policy, prev, 0o640); err != nil {
+		t.Fatal(err)
+	}
+	res, err := PolicyRecover(e.sys)
+	if err != nil || res.Outcome != hostpolicy.OutcomeRolledBack || res.Reason != hostpolicy.ReasonNotReconnected || res.Hash != base {
+		t.Fatalf("%+v %v", res, err)
+	}
+	if len(*restarts) != 0 {
+		t.Fatalf("restarted %q", *restarts)
+	}
+	if _, err := os.Lstat(policyJournalPath(e.root)); !os.IsNotExist(err) {
+		t.Fatal("journal left")
+	}
+}
+
+// DD izgz item 3: no recovery while another helper lock is held.
+func TestPolicyRecoveryWaitsForOtherLocks(t *testing.T) {
+	e, _, _, _ := killedRun(t)
+	e.units = nil
+	if err := ensureRuntime(e.root); err != nil {
+		t.Fatal(err)
+	}
+	inner := e.sys.Systemctl
+	e.sys.Systemctl = func(ctx context.Context, args []string) (string, error) {
+		if args[0] == "is-active" {
+			return "inactive\n", nil
+		}
+		return inner(ctx, args)
+	}
+	release := holdLock(t, joinRoot(e.root, "run/bot-agent/image.lock"))
+	Handle(context.Background(), "status", []byte(`{}`), e.sys)
+	if len(e.units) != 0 {
+		t.Fatalf("started during a deploy: %q", e.units)
+	}
+	release()
+	Handle(context.Background(), "status", []byte(`{}`), e.sys)
+	if !reflect.DeepEqual(e.units, [][]string{PolicyRecoverArgs()}) {
+		t.Fatalf("systemd-run %q", e.units)
 	}
 }

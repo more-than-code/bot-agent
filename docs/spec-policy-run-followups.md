@@ -1,6 +1,6 @@
 # Spec: close the gaps left after the policy-run hardening
 
-DD izgz (DEF-20261214-policy-run-rollback-and-recover-leave-sm-izgz) and DD ytns (DEF-20261214-agent-protocol-v1-22-item-5-names-the-ol-ytns). Tier 3: root helper (`internal/runner/hostpolicy.go`) and contract text. Builds on bot-agent PR 49 (DD vi4g, `docs/spec-host-policy-apply-hardening.md`). This branch starts from PR 49's branch, and its code waits for PR 49 to merge. No wire change, no new agent-protocol version. Status: waiting for Joe's approval. No code yet.
+DD izgz (DEF-20261214-policy-run-rollback-and-recover-leave-sm-izgz) and DD ytns (DEF-20261214-agent-protocol-v1-22-item-5-names-the-ol-ytns). Tier 3: root helper (`internal/runner/hostpolicy.go`) and contract text. Builds on bot-agent PR 49 (DD vi4g, `docs/spec-host-policy-apply-hardening.md`). This branch starts from PR 49's branch, and its code waits for PR 49 to merge. No wire change, no new agent-protocol version. Status: approved by Joe on 2026-12-14 (decision card, "Approve both"); built on this branch.
 
 Found in the review of PR 49. None of the five gives privilege.
 
