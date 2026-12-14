@@ -3081,7 +3081,7 @@ read_enroll_state() {
   ES_EXPIRES=$(printf '%s\n' "$_es_body" | sed -n 's/.*"expires_at":"\([^"]*\)".*/\1/p' | head -n 1)
   _es_body=
   case "$ES_STATUS" in
-    pending|denied|expired|unsupported|rejected) ;;
+    pending|denied|expired|unsupported|rejected|lost) ;;
     *) ES_STATUS=unreadable ;;
   esac
   case "$ES_LINK" in
@@ -3130,16 +3130,18 @@ report_enroll_state() {
     pending) say "enroll pending ${ES_LINK} expires ${ES_EXPIRES:-unknown}" ;;
     denied|expired) say "enroll ${ES_STATUS}: run install.sh enroll --server URL --approve again" ;;
     unsupported|rejected) say "enroll refused by the server: use a join token" ;;
+    lost) say "enroll approved, but the agent never got its credential: delete the host in the console, then run install.sh enroll --server URL --approve again" ;;
     *) say "enroll state unreadable" ;;
   esac
 }
 
 # wait_enroll_state waits up to ENROLL_WAIT seconds for the agent's first
-# answer to its enrol request.
+# answer to its enrol request. A pending state with link $1 (an earlier
+# request's) is not an answer.
 wait_enroll_state() {
   _i=0
   while :; do
-    if read_enroll_state; then
+    if read_enroll_state && { [ -z "${1:-}" ] || [ "$ES_STATUS" != "pending" ] || [ "$ES_LINK" != "$1" ]; }; then
       return 0
     fi
     if [ "$_i" -ge "$ENROLL_WAIT" ]; then
@@ -3203,7 +3205,13 @@ do_enroll_approve() {
     fail "refusing symlink ${ENV_HOST}"
   fi
   chown -h bot-agent:bot-agent "$ENV_DEST" || fail "env chown failed"
-  # A state file from an earlier request would answer the wait below.
+  # A state file from an earlier request would answer the wait below. A
+  # running agent still pending on that request can write it again before
+  # the restart, so the wait also skips its link (DD q0qn).
+  _stale_link=
+  if read_enroll_state && [ "$ES_STATUS" = "pending" ]; then
+    _stale_link=$ES_LINK
+  fi
   if _es=$(enroll_state_path); then
     rm -f "$_es"
   fi
@@ -3212,7 +3220,7 @@ do_enroll_approve() {
   if [ "$RUNNER" = "1" ] || [ "$WANT_RUNNER" = "1" ]; then
     run_socket_action enable || fail "enroll failed"
   fi
-  if ! wait_enroll_state; then
+  if ! wait_enroll_state "$_stale_link"; then
     [ -z "$_bak" ] || rm -f "$_bak"
     fail "enroll failed: no answer from the server yet; check with: sudo install.sh check"
   fi

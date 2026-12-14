@@ -193,3 +193,48 @@ func TestInstallerCheckEnrolledOrg(t *testing.T) {
 		}
 	}
 }
+
+// TestInstallerEnrollApproveSkipsStaleLink: an agent still pending on an
+// earlier request may write that request's state again before the restart;
+// enroll --approve must not print that link as the new one (DD q0qn). Here
+// the restarted stub writes only the old state, so the wait times out.
+func TestInstallerEnrollApproveSkipsStaleLink(t *testing.T) {
+	t.Parallel()
+	rg := newRig(t)
+	bundle := makeBundle(t, "0.2.0")
+	mustInstall(t, bundle, rg, writeOKConfig(t))
+	statePath := filepath.Join(rg.root, "var/lib/bot-agent/enroll-pending.json")
+	if err := os.MkdirAll(filepath.Dir(statePath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(statePath, []byte(pendingState), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	setEnrollState(t, rg, pendingState)
+	res := runBundle(t, bundle, rg, "", "enroll", "--approve", "--server", "wss://example.invalid")
+	if res.code == 0 || strings.Contains(res.stdout, "approve: https://console.example.test/enroll?code=BCDF-GHJK") {
+		res.fail(t, "", "stale link printed as the new request's")
+	}
+	if !strings.Contains(res.stderr, "no answer from the server yet") {
+		res.fail(t, "", "want the no-answer failure")
+	}
+}
+
+// TestInstallerCheckEnrollLost: check names the lost-credential case.
+func TestInstallerCheckEnrollLost(t *testing.T) {
+	t.Parallel()
+	rg := newRig(t)
+	bundle := makeBundle(t, "0.2.0")
+	mustInstall(t, bundle, rg, writeOKConfig(t))
+	statePath := filepath.Join(rg.root, "var/lib/bot-agent/enroll-pending.json")
+	if err := os.MkdirAll(filepath.Dir(statePath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(statePath, []byte(`{"status":"lost"}`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	check := runBundle(t, bundle, rg, "", "check")
+	if !strings.Contains(check.stdout, "enroll approved, but the agent never got its credential: delete the host in the console") {
+		check.fail(t, "", "lost line")
+	}
+}
