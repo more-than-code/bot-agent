@@ -89,6 +89,8 @@ type Sys struct {
 // The result is one JSON object and never contains env values.
 func Handle(ctx context.Context, verb string, in []byte, sys Sys) []byte {
 	sys.logVerb = verb
+	// A console policy apply that was killed is finished first (vi4g).
+	startPolicyRecovery(ctx, sys)
 	// v1.20 item 5: no mutation while an upgrade runs.
 	if busy := busyForUpgrade(verb, sys); busy != nil {
 		return busy

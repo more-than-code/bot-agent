@@ -127,7 +127,7 @@ func policyRunEnv(t *testing.T, hello bool) (*upEnv, string, string, *[]string) 
 	e.sys.now = func() time.Time { return now }
 	e.sys.sleep = func(_ context.Context, d time.Duration) { now = now.Add(d) }
 	var restarts []string
-	marker := joinRoot(e.root, helloMarkerRel)
+	marker := helloMarkerPath(e.root)
 	if err := os.MkdirAll(filepath.Dir(marker), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -156,7 +156,7 @@ func TestPolicyRunSucceeded(t *testing.T) {
 	if e.policyHash() != next {
 		t.Fatal("runner.toml not written")
 	}
-	prev, err := os.ReadFile(e.sys.Policy + ".prev")
+	prev, err := os.ReadFile(policyPrevPath(e.root))
 	if err != nil || sha256Hex(prev) != base {
 		t.Fatal("previous file not kept")
 	}

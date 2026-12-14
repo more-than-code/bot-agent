@@ -1,6 +1,6 @@
 # Spec: harden the console host-policy apply in the root helper
 
-DD vi4g (DEF-20261123-host-policy-apply-runner-toml-forced-to-vi4g). Tier 3: it changes what `bot-agent-runner policy-run` does as root (`internal/runner/hostpolicy.go`). No protocol change (agent-protocol v1.22 shapes and result values stay). Status: waiting for Joe's approval; no code yet.
+DD vi4g (DEF-20261123-host-policy-apply-runner-toml-forced-to-vi4g). Tier 3: it changes what `bot-agent-runner policy-run` does as root (`internal/runner/hostpolicy.go`). No protocol change (agent-protocol v1.22 shapes and result values stay). Status: approved by Joe on 2026-12-14 ("Approve both"); built in the same PR.
 
 Found in the 2026-11-23 security review; none of the four gives privilege. Checked against dev on 2026-12-14: all four are still as described.
 
