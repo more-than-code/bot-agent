@@ -1,6 +1,6 @@
 # Spec: an agent state file that can't be removed doesn't stop the enrol
 
-DD g13w (DEF-20261214-install-sh-enrol-an-unremovable-marker-o-g13w). Tier 3: installer (`packaging/install.sh`). Builds on bot-agent PR 46 (DD zu3x), which adds `forget_hello_marker`. The branch starts from PR 46's, and the code waits for PR 46 to merge. Status: waiting for Joe's approval. No code yet.
+DD g13w (DEF-20261214-install-sh-enrol-an-unremovable-marker-o-g13w). Tier 3: installer (`packaging/install.sh`). Builds on bot-agent PR 46 (DD zu3x), which adds `forget_hello_marker`. The branch starts from PR 46's, and the code waits for PR 46 to merge. Status: approved by Joe on 2026-12-14 (decision card, "Approve both"), built in the same PR.
 
 ## Problem
 
