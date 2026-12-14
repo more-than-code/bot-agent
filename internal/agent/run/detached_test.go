@@ -1,6 +1,7 @@
 package run
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -454,5 +455,27 @@ func TestDeployRefusalDetail(t *testing.T) {
 	}
 	if r := parseRefusal([]byte(`{"error":"conflict","other":1}`)); r.code != "" {
 		t.Fatalf("%+v", r)
+	}
+}
+
+// DD sixd: the live send of a detached result says late exactly when the
+// connection it goes out on is not the one the task started on.
+func TestDetachedResultLateMatchesItsConnection(t *testing.T) {
+	for _, tc := range []struct {
+		started, current uint64
+		late             bool
+	}{{1, 1, false}, {1, 2, true}} {
+		var got []protocol.TaskResult
+		a := &agent{opt: Options{Log: stdLog(new(bytes.Buffer))}}
+		a.noteStarted("t-late", tc.started)
+		a.connSeq = tc.current
+		a.curW = &writer{onSend: func(v any) error {
+			got = append(got, v.(protocol.TaskResult))
+			return errCaptured
+		}}
+		a.sendDetachedResult(protocol.TaskResult{V: protocol.Version, Type: "task_result", TaskID: "t-late", State: "succeeded"})
+		if len(got) != 1 || got[0].Late != tc.late {
+			t.Fatalf("started %d current %d: sent %+v", tc.started, tc.current, got)
+		}
 	}
 }
