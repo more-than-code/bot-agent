@@ -80,7 +80,7 @@ The Docker socket proxy below is superseded by agent-protocol v1.4: `bot-agent-r
 4. The service is known; for logs/run/stop it is also owned.
 5. `spec` keys are from that kind's closed set.
 
-Image tasks add four checks after the host, expiry, kind, and closed-key checks, in this order: the policy is valid and images are enabled (`policy_denied`); `project` is in `projects` (`policy_denied`); ImageSpec and entry field rules (`bad_spec`); the image matches an `images` pattern (`policy_denied`). A non-null `service` is `bad_spec` before the policy check. The frame's `timeout_sec` is the deadline for the whole image sequence, clamped to at most 4020 seconds. Zero or negative uses 15 seconds. Program tasks keep the 15–60 second cap.
+Image tasks add four checks after the host, expiry, kind, and closed-key checks, in this order: the policy is valid and images are enabled (`policy_denied`); `project` is in `projects` (`policy_denied`); ImageSpec and entry field rules (`bad_spec`); the image matches an `images` pattern (`policy_denied`). A non-null `service` is `bad_spec` before the policy check. From agent-protocol v1.33 an image task's `task_reject` `policy_denied` carries `cause` (`tasks.PolicyCause`), a fixed value naming the check: `images_off`, `project`, `image`, `digest` (a pinned rollback digest the patterns refuse), `shared_network` or `host_network`; never a name from the task or the policy, and absent on every other `policy_denied` (spec `docs/spec-policy-denied-cause.md`). The frame's `timeout_sec` is the deadline for the whole image sequence, clamped to at most 4020 seconds. Zero or negative uses 15 seconds. Program tasks keep the 15–60 second cap.
 
 ## State on disk
 
