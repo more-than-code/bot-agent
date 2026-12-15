@@ -1999,8 +1999,9 @@ require_running_version() {
 }
 
 # hello_marker_path prints the host path of the agent's hello marker:
-# BOT_AGENT_STATE_DIR from the env file when it is set (the last one wins,
-# parsed by the same rules as env_credential_ready, never evaluated),
+# BOT_AGENT_STATE_DIR from the env file when it is set (the last one wins
+# and an empty one is the default, parsed by the same rules as
+# env_credential_ready, never evaluated),
 # else /var/lib/bot-agent, plus /last_hello. A value that is not a plain
 # absolute path fails.
 hello_marker_path() {
@@ -2034,9 +2035,9 @@ hello_marker_path() {
           fi
           ;;
       esac
-      if [ -n "$_val" ]; then
-        _hm_dir=$_val
-      fi
+      # The last assignment wins and an empty one is the default, as
+      # systemd's EnvironmentFile gives the agent (DD izgz).
+      _hm_dir=${_val:-$HELLO_STATE_DEFAULT}
     done < "$ENV_DEST"
     _line=
     _trim=

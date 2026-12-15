@@ -182,7 +182,10 @@ func startPolicyRecovery(ctx context.Context, sys Sys) {
 	if fi, err := os.Lstat(policyJournalPath(sys.Root)); err != nil || !fi.Mode().IsRegular() {
 		return
 	}
-	if UpgradeRunning(sys.Root) {
+	// Like host_policy_apply: no restart of bot-agent while an upgrade, a
+	// deploy, an edge or a host-file change runs. The journal stays, so the
+	// next activation tries again.
+	if UpgradeRunning(sys.Root) || otherLocksHeld(sys.Root) {
 		return
 	}
 	active, err := unitActive(ctx, sys, hostpolicy.Unit)
@@ -237,12 +240,13 @@ func unitActive(ctx context.Context, sys Sys, unit string) (bool, error) {
 func PolicyRun(ctx context.Context, baseHash, newHash string, sys Sys) (hostpolicy.Result, error) {
 	defer lockPolicy(sys)()
 	if _, err := os.Lstat(policyJournalPath(sys.Root)); err == nil {
-		_ = policyRecover(sys)
+		_, _ = policyRecover(sys)
 		if err := os.Remove(policyJournalPath(sys.Root)); err != nil {
 			return failedResult(sys, hostpolicy.ReasonWrite, baseHash)
 		}
 	}
-	return finishPolicyRun(policyRun(ctx, baseHash, newHash, sys), sys)
+	res, keep := policyRun(ctx, baseHash, newHash, sys)
+	return finishPolicyRun(res, keep, sys)
 }
 
 // PolicyRecover is `bot-agent-runner policy-run --recover`: if runner.toml
@@ -254,13 +258,14 @@ func PolicyRecover(sys Sys) (hostpolicy.Result, error) {
 	if _, err := os.Lstat(policyJournalPath(sys.Root)); err != nil {
 		return hostpolicy.Result{}, nil
 	}
-	return finishPolicyRun(policyRecover(sys), sys)
+	res, keep := policyRecover(sys)
+	return finishPolicyRun(res, keep, sys)
 }
 
 // failedResult records failed without running the apply.
 func failedResult(sys Sys, reason, hash string) (hostpolicy.Result, error) {
 	sys.logf("bot-agent-runner: policy-run %s %s", hostpolicy.OutcomeFailed, reason)
-	return finishPolicyRun(hostpolicy.Result{Outcome: hostpolicy.OutcomeFailed, Reason: reason, Hash: hash}, sys)
+	return finishPolicyRun(hostpolicy.Result{Outcome: hostpolicy.OutcomeFailed, Reason: reason, Hash: hash}, false, sys)
 }
 
 func lockPolicy(sys Sys) func() {
@@ -272,9 +277,10 @@ func lockPolicy(sys Sys) func() {
 	return func() { lock.Close() }
 }
 
-// finishPolicyRun writes result.json, then removes the staged file and the
-// journal.
-func finishPolicyRun(res hostpolicy.Result, sys Sys) (hostpolicy.Result, error) {
+// finishPolicyRun writes result.json, then removes the staged file and,
+// unless keepJournal (a rollback that could not write the previous file
+// back, so the next activation retries it), the journal.
+func finishPolicyRun(res hostpolicy.Result, keepJournal bool, sys Sys) (hostpolicy.Result, error) {
 	res.At = sys.clock().UTC().Format(time.RFC3339)
 	_ = os.Remove(policyStagedPath(sys.Root))
 	b, _ := json.Marshal(res)
@@ -284,16 +290,20 @@ func finishPolicyRun(res hostpolicy.Result, sys Sys) (hostpolicy.Result, error) 
 	if err := atomicWrite(PolicyResultPath(sys.Root), b, 0o600); err != nil {
 		return res, err
 	}
+	if keepJournal {
+		return res, nil
+	}
 	if err := os.Remove(policyJournalPath(sys.Root)); err != nil && !os.IsNotExist(err) {
 		return res, err
 	}
 	return res, nil
 }
 
-func policyRun(ctx context.Context, baseHash, newHash string, sys Sys) hostpolicy.Result {
-	failed := func(reason, hash string) hostpolicy.Result {
+// policyRun reports the result and whether the journal must stay.
+func policyRun(ctx context.Context, baseHash, newHash string, sys Sys) (hostpolicy.Result, bool) {
+	failed := func(reason, hash string) (hostpolicy.Result, bool) {
 		sys.logf("bot-agent-runner: policy-run %s %s", hostpolicy.OutcomeFailed, reason)
-		return hostpolicy.Result{Outcome: hostpolicy.OutcomeFailed, Reason: reason, Hash: hash}
+		return hostpolicy.Result{Outcome: hostpolicy.OutcomeFailed, Reason: reason, Hash: hash}, false
 	}
 	sys.pause(ctx, hostpolicy.RestartDelay)
 	path := sys.policyFilePath()
@@ -331,7 +341,7 @@ func policyRun(ctx context.Context, baseHash, newHash string, sys Sys) hostpolic
 	}
 	if reason == "" {
 		sys.logf("bot-agent-runner: policy-run %s", hostpolicy.OutcomeSucceeded)
-		return hostpolicy.Result{Outcome: hostpolicy.OutcomeSucceeded, Hash: newHash}
+		return hostpolicy.Result{Outcome: hostpolicy.OutcomeSucceeded, Hash: newHash}, false
 	}
 	return policyRollback(sys, path, old, mode, gid, reason)
 }
@@ -339,27 +349,34 @@ func policyRun(ctx context.Context, baseHash, newHash string, sys Sys) hostpolic
 // policyRollback puts the previous file back and restarts, on a fresh
 // context: the run's own context may already be cancelled by SIGTERM. It
 // does not wait for a hello: with the server down no agent can say one.
-func policyRollback(sys Sys, path string, old []byte, mode os.FileMode, gid int, reason string) hostpolicy.Result {
+// When the previous file cannot be written back, the result names the hash
+// of the file on disk and the journal stays, so recovery retries (DD izgz).
+func policyRollback(sys Sys, path string, old []byte, mode os.FileMode, gid int, reason string) (hostpolicy.Result, bool) {
 	if err := atomicWriteGroup(path, old, mode, gid); err != nil {
 		sys.logf("bot-agent-runner: policy-run %s %s", hostpolicy.OutcomeFailed, hostpolicy.ReasonWrite)
-		return hostpolicy.Result{Outcome: hostpolicy.OutcomeFailed, Reason: hostpolicy.ReasonWrite, Hash: sha256Hex(old)}
+		hash := ""
+		if cur, err := readSmallNoFollow(path); err == nil {
+			hash = sha256Hex(cur)
+		}
+		return hostpolicy.Result{Outcome: hostpolicy.OutcomeFailed, Reason: hostpolicy.ReasonWrite, Hash: hash}, true
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), rollbackWait)
 	defer cancel()
 	base := sha256Hex(old)
 	if _, err := sys.Systemctl(ctx, []string{"restart", agentUnit}); err != nil {
 		sys.logf("bot-agent-runner: policy-run %s %s", hostpolicy.OutcomeFailed, hostpolicy.ReasonRestart)
-		return hostpolicy.Result{Outcome: hostpolicy.OutcomeFailed, Reason: hostpolicy.ReasonRestart, Hash: base}
+		return hostpolicy.Result{Outcome: hostpolicy.OutcomeFailed, Reason: hostpolicy.ReasonRestart, Hash: base}, false
 	}
 	sys.logf("bot-agent-runner: policy-run %s %s", hostpolicy.OutcomeRolledBack, reason)
-	return hostpolicy.Result{Outcome: hostpolicy.OutcomeRolledBack, Reason: reason, Hash: base}
+	return hostpolicy.Result{Outcome: hostpolicy.OutcomeRolledBack, Reason: reason, Hash: base}, false
 }
 
-// policyRecover finishes a run that left journal.json behind.
-func policyRecover(sys Sys) hostpolicy.Result {
-	changed := func(hash string) hostpolicy.Result {
+// policyRecover finishes a run that left journal.json behind. It reports
+// the result and whether the journal must stay.
+func policyRecover(sys Sys) (hostpolicy.Result, bool) {
+	changed := func(hash string) (hostpolicy.Result, bool) {
 		sys.logf("bot-agent-runner: policy-run recover %s %s", hostpolicy.OutcomeFailed, hostpolicy.ReasonChanged)
-		return hostpolicy.Result{Outcome: hostpolicy.OutcomeFailed, Reason: hostpolicy.ReasonChanged, Hash: hash}
+		return hostpolicy.Result{Outcome: hostpolicy.OutcomeFailed, Reason: hostpolicy.ReasonChanged, Hash: hash}, false
 	}
 	path := sys.policyFilePath()
 	cur, err := readSmallNoFollow(path)
@@ -370,6 +387,15 @@ func policyRecover(sys Sys) hostpolicy.Result {
 	b, err := readSmallNoFollow(policyJournalPath(sys.Root))
 	if err != nil || json.Unmarshal(b, &j) != nil || !isHex64(j.BaseHash) || !isHex64(j.NewHash) {
 		return changed(sha256Hex(cur))
+	}
+	// Already at the base hash: the previous file is back (a recover whose
+	// result.json was lost, a run killed before its write, or one killed
+	// between the rollback write and its restart). There is no restart here
+	// (spec DD izgz item 2): in the last case bot-agent keeps the new file
+	// loaded until its next restart, which the next apply or upgrade does.
+	if sha256Hex(cur) == j.BaseHash {
+		sys.logf("bot-agent-runner: policy-run recover %s %s", hostpolicy.OutcomeRolledBack, hostpolicy.ReasonNotReconnected)
+		return hostpolicy.Result{Outcome: hostpolicy.OutcomeRolledBack, Reason: hostpolicy.ReasonNotReconnected, Hash: j.BaseHash}, false
 	}
 	if sha256Hex(cur) != j.NewHash {
 		return changed(sha256Hex(cur))
@@ -416,7 +442,8 @@ func waitHello(ctx context.Context, sys Sys, started time.Time) bool {
 
 // helloMarkerPath is <state dir>/last_hello, as install.sh
 // hello_marker_path finds it: BOT_AGENT_STATE_DIR from /etc/bot-agent/env
-// (the last non-empty value wins), else /var/lib/bot-agent. A value that is
+// (the last assignment wins, and an empty one means the default, as with
+// systemd EnvironmentFile), else /var/lib/bot-agent. A value that is
 // not a plain absolute path falls back to the default. The env file is the
 // agent's; a compromised agent could already touch the default marker, so
 // the path it names gives it nothing new, and the marker is only Lstat'ed.
@@ -430,7 +457,8 @@ func helloMarkerPath(root string) string {
 	return joinRoot(root, filepath.Join(strings.TrimPrefix(dir, "/"), "last_hello"))
 }
 
-// envStateDir reads BOT_AGENT_STATE_DIR with install.sh's rules: trim
+// envStateDir reads BOT_AGENT_STATE_DIR with install.sh's rules (the last
+// assignment wins; empty is the default, as systemd gives the agent): trim
 // spaces and tabs, skip blanks and comments, drop one "export ", trim the
 // key, strip one pair of double quotes. A value with a backslash or a quote
 // left in it, a relative path, a character outside [A-Za-z0-9._/+-] or a
@@ -451,9 +479,7 @@ func envStateDir(body []byte) (string, bool) {
 		if len(v) >= 2 && v[0] == '"' && v[len(v)-1] == '"' {
 			v = v[1 : len(v)-1]
 		}
-		if v != "" {
-			val = v
-		}
+		val = v
 	}
 	if !stateDirOK(val) {
 		return "", false
