@@ -137,8 +137,8 @@ if [ "${BOT_AGENT_INSTALLER_TEST:-}" = "1" ] && [ -n "${BOT_AGENT_INSTALLER_HELL
   esac
   HELLO_WAIT=$BOT_AGENT_INSTALLER_HELLO_WAIT
 fi
-# The agent touches last_hello in its state directory each time the server
-# acknowledges its hello: /var/lib/bot-agent unless BOT_AGENT_STATE_DIR in
+# The agent rewrites last_hello (by rename, with the org the server named)
+# in its state directory each time the server acknowledges its hello: /var/lib/bot-agent unless BOT_AGENT_STATE_DIR in
 # /etc/bot-agent/env names another (hello_marker_path).
 HELLO_STATE_DEFAULT=/var/lib/bot-agent
 
@@ -3100,6 +3100,16 @@ read_enroll_state() {
   return 0
 }
 
+# forget_hello_marker deletes the hello marker after a new enrol (DD zu3x):
+# it names the org of the previous credential, and check would print that
+# org until the agent's first hello with the new one.
+forget_hello_marker() {
+  if _fh_mk=$(hello_marker_path); then
+    rm -f "$_fh_mk"
+  fi
+  _fh_mk=
+}
+
 # report_enrolled_org is check's line for an enrolled host: the org the
 # server named in its last hello_ok (agent-protocol v1.32, DD cfv3), from
 # the agent's hello marker. The bot-agent user writes the marker, so only a
@@ -3207,6 +3217,7 @@ do_enroll_approve() {
   if _es=$(enroll_state_path); then
     rm -f "$_es"
   fi
+  forget_hello_marker
   systemctl daemon-reload || fail "daemon-reload failed"
   enroll_start_agent || fail "enroll failed"
   if [ "$RUNNER" = "1" ] || [ "$WANT_RUNNER" = "1" ]; then
@@ -3295,6 +3306,7 @@ do_enroll() {
     precheck_fail "enroll failed"
   fi
   mark_mutated
+  forget_hello_marker
   if [ "$INSECURE" = "1" ]; then
     install_insecure_dropin || fail "drop-in failed"
   fi
