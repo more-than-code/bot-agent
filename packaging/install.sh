@@ -3101,12 +3101,20 @@ read_enroll_state() {
   return 0
 }
 
+# drop_agent_file PATH LABEL removes a file the bot-agent user owns in the
+# agent's state directory after init (DD g13w). One that cannot be removed
+# (a directory) does not stop the enrol: it is never read as state or as a
+# hello, so the note is enough. PATH is the installer's own value.
+drop_agent_file() {
+  rm -f -- "$1" 2>/dev/null || say "note: could not remove the ${2} (${1#"$ROOT"}); remove it by hand"
+}
+
 # forget_hello_marker deletes the hello marker after a new enrol (DD zu3x):
 # it names the org of the previous credential, and check would print that
 # org until the agent's first hello with the new one.
 forget_hello_marker() {
   if _fh_mk=$(hello_marker_path); then
-    rm -f "$_fh_mk"
+    drop_agent_file "$_fh_mk" "hello marker"
   fi
   _fh_mk=
 }
@@ -3216,7 +3224,7 @@ do_enroll_approve() {
   chown -h bot-agent:bot-agent "$ENV_DEST" || fail "env chown failed"
   # A state file from an earlier request would answer the wait below.
   if _es=$(enroll_state_path); then
-    rm -f "$_es"
+    drop_agent_file "$_es" "enrol request state"
   fi
   forget_hello_marker
   systemctl daemon-reload || fail "daemon-reload failed"
@@ -3242,7 +3250,7 @@ do_enroll_approve() {
       else
         rm -f "$ENV_DEST"
       fi
-      rm -f "$_es"
+      drop_agent_file "$_es" "enrol request state"
       fail "this server does not support approval enrol; use a join token"
       ;;
     *)

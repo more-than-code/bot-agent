@@ -232,3 +232,59 @@ func TestInstallerEnrollForgetsOldOrg(t *testing.T) {
 		})
 	}
 }
+
+// DD g13w: a hello marker or enrol request state that cannot be removed (a
+// directory) no longer stops the enrol after init; a note names it.
+func TestInstallerEnrollUnremovableMarker(t *testing.T) {
+	t.Parallel()
+	for name, args := range map[string][]string{
+		"approve":    {"enroll", "--approve", "--server", "wss://example.invalid"},
+		"join token": {"enroll", "--server", "wss://example.invalid/agent/v1/ws"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			rg := newRig(t)
+			bundle := makeBundle(t, "0.2.0")
+			mustInstall(t, bundle, rg, writeOKConfig(t))
+			setEnrollState(t, rg, pendingState)
+			markPersist(t, rg)
+			marker := filepath.Join(rg.root, "var/lib/bot-agent/last_hello")
+			if err := os.MkdirAll(filepath.Join(marker, "x"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			const token = "EnrollTokenValue1234"
+			res := runBundle(t, bundle, rg, token+"\n", args...)
+			if res.code != 0 {
+				res.fail(t, token, "enroll")
+			}
+			if !strings.Contains(res.stdout, "note: could not remove the hello marker (/var/lib/bot-agent/last_hello); remove it by hand") {
+				res.fail(t, token, "no note")
+			}
+			if !strings.Contains(res.stdout, "summary: ") {
+				res.fail(t, token, "no summary")
+			}
+		})
+	}
+	t.Run("enrol request state", func(t *testing.T) {
+		t.Parallel()
+		rg := newRig(t)
+		bundle := makeBundle(t, "0.2.0")
+		mustInstall(t, bundle, rg, writeOKConfig(t))
+		setEnrollState(t, rg, pendingState)
+		state := filepath.Join(rg.root, "var/lib/bot-agent/enroll-pending.json")
+		if err := os.MkdirAll(filepath.Join(state, "x"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		res := runBundle(t, bundle, rg, "", "enroll", "--approve", "--server", "wss://example.invalid")
+		if !strings.Contains(res.stdout, "note: could not remove the enrol request state (/var/lib/bot-agent/enroll-pending.json); remove it by hand") {
+			res.fail(t, "", "no note")
+		}
+		// The enrol went past the failed removal: the agent and the runner
+		// socket started, and the wait ends with its usual message, since a
+		// directory is never read as a pending state.
+		if !strings.Contains(res.stdout, "systemctl restart bot-agent.service") || !strings.Contains(res.stdout, "systemctl enable --now bot-agent-runner.socket") ||
+			res.code == 0 || !strings.Contains(res.stderr, "no answer from the server yet") {
+			res.fail(t, "", "stopped at the removal")
+		}
+	})
+}
