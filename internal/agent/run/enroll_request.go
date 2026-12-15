@@ -26,8 +26,9 @@ const EnrollStateFile = "enroll-pending.json"
 var errEnrollEnded = errors.New("enrol request ended")
 
 // enrollState is the file's JSON. Status is pending, denied, expired,
-// unsupported (the server has approval enrol turned off) or rejected (the
-// server refused the request: an older server, or a used request).
+// unsupported (the server has approval enrol turned off), rejected (the
+// server refused the request: an older server, or a used request) or lost
+// (refused after it was pending: approved, but the credential never came).
 type enrollState struct {
 	Status                  string `json:"status"`
 	UserCode                string `json:"user_code,omitempty"`
@@ -83,6 +84,12 @@ func (a *agent) enrollRequest(ctx context.Context, c *websocket.Conn) error {
 			status = "unsupported"
 		case "unauthenticated":
 			status = "rejected"
+			// After a pending answer the secret was known, so the server
+			// consumed it: the request was approved, but the enrolled frame
+			// never arrived (DD q0qn).
+			if a.enrollCode != "" || a.enrollStatePending() {
+				status = "lost"
+			}
 		case "rate_limited":
 			a.opt.Log.Printf("bot-agent: server error_code=rate_limited")
 			a.enrollWait = 60 * time.Second
@@ -110,6 +117,17 @@ func (a *agent) writeEnrollState(st enrollState) {
 	if err != nil {
 		a.opt.Log.Printf("bot-agent: could not write the enrol state")
 	}
+}
+
+// enrollStatePending reports whether the state file says pending: an
+// earlier run of this agent saw the request waiting for approval.
+func (a *agent) enrollStatePending() bool {
+	b, err := os.ReadFile(filepath.Join(a.cfg.StateDir, EnrollStateFile))
+	if err != nil || len(b) > 4096 {
+		return false
+	}
+	var st enrollState
+	return json.Unmarshal(b, &st) == nil && st.Status == "pending"
 }
 
 func (a *agent) removeEnrollState() {

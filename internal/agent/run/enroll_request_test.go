@@ -130,6 +130,41 @@ func TestEnrollRequestApproved(t *testing.T) {
 	}
 }
 
+// TestEnrollRequestLost: unauthenticated after the request was pending (an
+// approval whose enrolled frame never arrived) records lost, not rejected
+// (DD q0qn).
+func TestEnrollRequestLost(t *testing.T) {
+	clearAgentEnv(t)
+	srv := fakeserver.Start(t)
+	srv.EnrollRequestError = "unauthenticated"
+	state := t.TempDir()
+	envPath := writeApproveEnv(t, srv.URL, state)
+	if err := os.WriteFile(filepath.Join(state, EnrollStateFile), []byte(`{"status":"pending","user_code":"BCDF-GHJK"}`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var logBuf bytes.Buffer
+	ctx, cancel := context.WithCancel(context.Background())
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- Run(ctx, Options{
+			EnvFile: envPath, EUID: func() int { return 1000 },
+			Sleep: func(context.Context, time.Duration) error { return errors.New("stop") },
+			Log:   stdLog(&logBuf),
+		})
+	}()
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		if st, _, ok := readEnrollState(t, state); ok && st.Status == "lost" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("no lost state")
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	stopRun(t, cancel, errCh)
+}
+
 // TestEnrollRequestEnds: a denied, expired, unsupported or refused request
 // records its status, keeps the env file and does not retry.
 func TestEnrollRequestEnds(t *testing.T) {
