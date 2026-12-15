@@ -36,7 +36,8 @@ type Pace struct {
 // After, OnSend, and the roots exist so tests can run without root, without
 // /proc, and without waiting out the contract clamps. They are not
 // environment variables. After, when set, replaces the session loop's wall
-// timer; nil uses time.NewTimer. OnSend, when set, runs at the start of each
+// timer and returns the wait and its stop, which the loop calls when it
+// leaves the wait without its firing; nil uses time.NewTimer. OnSend, when set, runs at the start of each
 // client Send; nil is production.
 type Options struct {
 	EnvFile              string
@@ -46,7 +47,7 @@ type Options struct {
 	StatFS               collect.StatFS
 	EUID                 func() int
 	Now                  func() time.Time
-	After                func(time.Duration) <-chan time.Time
+	After                func(time.Duration) (<-chan time.Time, func())
 	OnSend               func(any) error
 	Sleep                func(context.Context, time.Duration) error
 	DiscoverEvery        time.Duration

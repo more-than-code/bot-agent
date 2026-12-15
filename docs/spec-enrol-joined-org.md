@@ -29,7 +29,7 @@ The slug, not the display name: slugs are unique and limited to `[a-z0-9-]`, so 
 ### bot-agent
 
 - Agent: after `hello_ok`, when the slug differs from the last one it logged in this process, log once `bot-agent: connected as host <host_id> in org <slug>`. Write `org=<slug>\n` to `last_hello` (still `O_NOFOLLOW`, `0600`, atomic through a temporary file so the helper's mtime check keeps working).
-- `install.sh check`: when the credential is in place and the marker has a valid `org=` line, print `enrolled: org <slug>`; with no or an invalid line, print `enrolled: org unknown (agent or server older than v1.32)`. The value is checked against the slug grammar before printing, like the enrol state file.
+- `install.sh check`: when the credential is in place and the marker has a valid `org=` line, print `enrolled: org <slug>`; with no or an invalid line, print `enrolled: org unknown (no hello yet, or agent or server older than v1.32)`. A new enrol (`enroll`, with a join token or `--approve`) deletes the marker once `init` has written the new credential, so check never names the org of an earlier credential (DD zu3x). The value is checked against the slug grammar before printing, like the enrol state file.
 - The helper (`bot-agent-runner`) only reads the marker's mtime; it does not read the content. No root-helper change.
 
 ## Not in scope, proposed only (needs Joe's yes)

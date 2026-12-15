@@ -84,6 +84,9 @@ func ValidateAgent(raw []byte) error {
 		if f.Field != "" && (f.ErrorCode != "bad_spec" || !ValidRejectField(f.Field)) {
 			return fmt.Errorf("task_reject field")
 		}
+		if f.Cause != "" && (f.ErrorCode != "policy_denied" || !ValidRejectCause(f.Cause)) {
+			return fmt.Errorf("task_reject cause")
+		}
 		return nil
 	case "task_result":
 		return checkTaskResult(raw)

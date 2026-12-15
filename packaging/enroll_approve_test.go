@@ -238,3 +238,42 @@ func TestInstallerCheckEnrollLost(t *testing.T) {
 		check.fail(t, "", "lost line")
 	}
 }
+
+// TestInstallerEnrollForgetsOldOrg: a new enrol deletes the hello marker, so
+// check does not name the org of the previous credential before the
+// agent's first hello (DD zu3x). Both enrol paths.
+func TestInstallerEnrollForgetsOldOrg(t *testing.T) {
+	t.Parallel()
+	for name, args := range map[string][]string{
+		"approve":    {"enroll", "--approve", "--server", "wss://example.invalid"},
+		"join token": {"enroll", "--server", "wss://example.invalid/agent/v1/ws"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			rg := newRig(t)
+			bundle := makeBundle(t, "0.2.0")
+			mustInstall(t, bundle, rg, writeOKConfig(t))
+			setEnrollState(t, rg, pendingState)
+			markPersist(t, rg)
+			marker := filepath.Join(rg.root, "var/lib/bot-agent/last_hello")
+			if err := os.MkdirAll(filepath.Dir(marker), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(marker, []byte("org=old-org\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			const token = "EnrollTokenValue1234"
+			res := runBundle(t, bundle, rg, token+"\n", args...)
+			if res.code != 0 {
+				res.fail(t, token, "enroll")
+			}
+			// The stub agent's restart touches a fresh, empty marker.
+			if body, err := os.ReadFile(marker); err == nil && strings.Contains(string(body), "old-org") {
+				t.Fatal("hello marker kept after enrol")
+			}
+			if check := runBundle(t, bundle, rg, "", "check"); strings.Contains(check.stdout, "old-org") {
+				check.fail(t, token, "check names the old org")
+			}
+		})
+	}
+}
