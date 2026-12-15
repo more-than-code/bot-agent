@@ -104,6 +104,32 @@ func (a *agent) sendCurrent(v any) {
 	_ = w.Send(ctx, v)
 }
 
+// sendDetachedResult stores a detached task's result and sends it on the
+// current connection, if any. The writer and the connection number that
+// decides late are read together, after the result is stored: a reconnect
+// between separate reads sent late false on the new connection (DD sixd).
+// A reconnect after the read finds the stored result and replays it.
+func (a *agent) sendDetachedResult(res protocol.TaskResult) {
+	// The start record is read first: keepDetached may drop it.
+	a.mu.Lock()
+	started, ok := a.taskConn[res.TaskID]
+	a.mu.Unlock()
+	a.keepDetached(res)
+	a.mu.Lock()
+	w := a.curW
+	out := res
+	out.Late = !ok || started != a.connSeq
+	a.mu.Unlock()
+	if w == nil {
+		return
+	}
+	ctx := a.life
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	_ = w.Send(ctx, out)
+}
+
 // withLate is res with late set when its task started on a connection
 // other than the current one. A result read back after a restart has no
 // record and is always late.
