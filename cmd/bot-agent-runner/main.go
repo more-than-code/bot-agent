@@ -47,6 +47,9 @@ func run(euid int, args []string, in io.Reader, out io.Writer, sys runner.Sys, p
 		return upgradeRun(args[1], sys)
 	}
 	// v1.22 item 4: the transient policy unit runs this as root.
+	if len(args) == 2 && args[0] == hostpolicy.RunSubcommand && args[1] == runner.RecoverFlag {
+		return policyRecover(sys)
+	}
 	if len(args) == 3 && args[0] == hostpolicy.RunSubcommand {
 		return policyRun(args[1], args[2], sys)
 	}
