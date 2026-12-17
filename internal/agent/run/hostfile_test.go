@@ -314,6 +314,11 @@ func TestHostFilesStatusSession(t *testing.T) {
 	if !srv.WaitType(hostfiles.FrameStatus, 2, 5*time.Second) {
 		t.Fatalf("no status after apply: %v", frameTypes(srv.Frames()))
 	}
+	// The apply wakes the status frame as it returns; the task result is
+	// sent on its own path, so it can arrive after that frame (DD 0h2l).
+	if !srv.WaitType("task_result", 1, waitBound) {
+		t.Fatalf("no task_result: %v", frameTypes(srv.Frames()))
+	}
 	types := frameTypes(srv.Frames())
 	var sawResult, sawHello bool
 	for _, ty := range types {

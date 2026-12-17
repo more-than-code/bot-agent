@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/more-than-code/bot-agent/internal/agent/images"
+	"github.com/more-than-code/bot-agent/internal/agent/protocol"
 	"github.com/more-than-code/bot-agent/internal/agent/redact"
 )
 
@@ -426,4 +427,23 @@ func throwawayAccount(t *testing.T) (line, header, doc string) {
 	}
 	t.Fatal("no pem line")
 	return "", "", ""
+}
+
+// agent-protocol v1.33: an image policy_denied names its cause; a task the
+// project allowlist refuses says project.
+func TestImageRejectCause(t *testing.T) {
+	a, h, _, _ := imageRun(t)
+	a.policy.Projects = []string{"mohiguide"}
+	spec := fileTask(t, false, nil)
+	rej, _, ok := a.execute(context.Background(), imageTask("image_deploy", spec, 120))
+	if ok || rej.ErrorCode != "policy_denied" || rej.Cause != "project" || rej.Field != "" {
+		t.Fatalf("ok %v %+v", ok, rej)
+	}
+	if len(h.Calls()) != 0 {
+		t.Fatalf("helper called %v", h.Calls())
+	}
+	b, _ := json.Marshal(rej)
+	if err := protocol.ValidateAgent(b); err != nil {
+		t.Fatalf("%s: %v", b, err)
+	}
 }

@@ -596,7 +596,7 @@ func TestIncompleteReconnectSendsUnchangedSet(t *testing.T) {
 	letGo := func() { once.Do(func() { close(release) }) }
 	r := startTuned(t, proc, sys, passwd, func(_ *fakeserver.Server, opt *Options) {
 		base := opt.After
-		opt.After = func(d time.Duration) <-chan time.Time {
+		opt.After = func(d time.Duration) (<-chan time.Time, func()) {
 			if d == 60*time.Second {
 				arms.Add(1)
 			}

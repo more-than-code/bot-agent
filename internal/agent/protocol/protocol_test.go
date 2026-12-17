@@ -152,6 +152,17 @@ func TestValidateHelloAndReject(t *testing.T) {
 	if err := ValidateAgent([]byte(strings.Replace(withField, "spec.secret_env", "spec.DB_URL", 1))); err == nil {
 		t.Fatal("field shape")
 	}
+	// v1.33: cause only with policy_denied, and only a fixed value.
+	withCause := `{"v":1,"type":"task_reject","task_id":"t1","error_code":"policy_denied","cause":"shared_network"}`
+	if err := ValidateAgent([]byte(withCause)); err != nil {
+		t.Fatal(err)
+	}
+	if err := ValidateAgent([]byte(strings.Replace(withCause, "policy_denied", "bad_spec", 1))); err == nil {
+		t.Fatal("cause with another code")
+	}
+	if err := ValidateAgent([]byte(strings.Replace(withCause, "shared_network", "dd", 1))); err == nil {
+		t.Fatal("cause value")
+	}
 	withPrograms := strings.Replace(hello, `"capabilities":["metrics","probe"]`, `"capabilities":["metrics","probe","programs"],"programs":{"enabled":true,"run_as":["joe"],"allow_shell":false,"policy_hash":"`+strings.Repeat("ab", 32)+`"}`, 1)
 	if err := ValidateAgent([]byte(withPrograms)); err != nil {
 		t.Fatal(err)

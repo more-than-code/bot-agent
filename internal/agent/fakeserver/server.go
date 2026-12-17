@@ -74,6 +74,11 @@ type Frame struct {
 type wsWriter struct {
 	c  *websocket.Conn
 	mu sync.Mutex
+	// ready is closed once hello_ok is written. A real server sends tasks
+	// only after hello_ok, and an agent that reads any other frame first
+	// ends the connection.
+	ready     chan struct{}
+	readyOnce sync.Once
 }
 
 func (w *wsWriter) write(ctx context.Context, v any) error {
@@ -301,6 +306,13 @@ func (s *Server) SendTask(task protocol.Task) error {
 	if w == nil {
 		return errors.New("no connection")
 	}
+	// A test that saw the hello frame can call this before hello_ok is
+	// out; wait for it, as a real server would (DD 0h2l).
+	select {
+	case <-w.ready:
+	case <-time.After(30 * time.Second):
+		return errors.New("no hello_ok on this connection")
+	}
 	return w.write(context.Background(), task)
 }
 
@@ -324,7 +336,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c.SetReadLimit(protocol.MaxFrame)
-	ww := &wsWriter{c: c}
+	ww := &wsWriter{c: c, ready: make(chan struct{})}
 	s.mu.Lock()
 	s.conns++
 	s.w = ww
@@ -420,6 +432,7 @@ func (s *Server) serveSession(w *wsWriter) {
 				HeartbeatSec: s.Heartbeat, ServerTime: protocol.FormatTime(now),
 				Config: s.Config, Org: s.Org,
 			})
+			w.readyOnce.Do(func() { close(w.ready) })
 		case "ping":
 			s.mu.Lock()
 			s.pings++

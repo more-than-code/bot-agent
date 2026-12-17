@@ -193,3 +193,143 @@ func TestInstallerCheckEnrolledOrg(t *testing.T) {
 		}
 	}
 }
+
+// TestInstallerEnrollApproveSkipsStaleLink: an agent still pending on an
+// earlier request may write that request's state again before the restart;
+// enroll --approve must not print that link as the new one (DD q0qn). Here
+// the restarted stub writes only the old state, so the wait times out.
+func TestInstallerEnrollApproveSkipsStaleLink(t *testing.T) {
+	t.Parallel()
+	rg := newRig(t)
+	bundle := makeBundle(t, "0.2.0")
+	mustInstall(t, bundle, rg, writeOKConfig(t))
+	statePath := filepath.Join(rg.root, "var/lib/bot-agent/enroll-pending.json")
+	if err := os.MkdirAll(filepath.Dir(statePath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(statePath, []byte(pendingState), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	setEnrollState(t, rg, pendingState)
+	res := runBundle(t, bundle, rg, "", "enroll", "--approve", "--server", "wss://example.invalid")
+	if res.code == 0 || strings.Contains(res.stdout, "approve: https://console.example.test/enroll?code=BCDF-GHJK") {
+		res.fail(t, "", "stale link printed as the new request's")
+	}
+	if !strings.Contains(res.stderr, "no answer from the server yet") {
+		res.fail(t, "", "want the no-answer failure")
+	}
+}
+
+// TestInstallerCheckEnrollLost: check names the lost-credential case.
+func TestInstallerCheckEnrollLost(t *testing.T) {
+	t.Parallel()
+	rg := newRig(t)
+	bundle := makeBundle(t, "0.2.0")
+	mustInstall(t, bundle, rg, writeOKConfig(t))
+	statePath := filepath.Join(rg.root, "var/lib/bot-agent/enroll-pending.json")
+	if err := os.MkdirAll(filepath.Dir(statePath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(statePath, []byte(`{"status":"lost"}`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	check := runBundle(t, bundle, rg, "", "check")
+	if !strings.Contains(check.stdout, "enroll approved, but the agent never got its credential: delete the host in the console") {
+		check.fail(t, "", "lost line")
+	}
+}
+
+// TestInstallerEnrollForgetsOldOrg: a new enrol deletes the hello marker, so
+// check does not name the org of the previous credential before the
+// agent's first hello (DD zu3x). Both enrol paths.
+func TestInstallerEnrollForgetsOldOrg(t *testing.T) {
+	t.Parallel()
+	for name, args := range map[string][]string{
+		"approve":    {"enroll", "--approve", "--server", "wss://example.invalid"},
+		"join token": {"enroll", "--server", "wss://example.invalid/agent/v1/ws"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			rg := newRig(t)
+			bundle := makeBundle(t, "0.2.0")
+			mustInstall(t, bundle, rg, writeOKConfig(t))
+			setEnrollState(t, rg, pendingState)
+			markPersist(t, rg)
+			marker := filepath.Join(rg.root, "var/lib/bot-agent/last_hello")
+			if err := os.MkdirAll(filepath.Dir(marker), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(marker, []byte("org=old-org\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			const token = "EnrollTokenValue1234"
+			res := runBundle(t, bundle, rg, token+"\n", args...)
+			if res.code != 0 {
+				res.fail(t, token, "enroll")
+			}
+			// The stub agent's restart touches a fresh, empty marker.
+			if body, err := os.ReadFile(marker); err == nil && strings.Contains(string(body), "old-org") {
+				t.Fatal("hello marker kept after enrol")
+			}
+			if check := runBundle(t, bundle, rg, "", "check"); strings.Contains(check.stdout, "old-org") {
+				check.fail(t, token, "check names the old org")
+			}
+		})
+	}
+}
+
+// DD g13w: a hello marker or enrol request state that cannot be removed (a
+// directory) no longer stops the enrol after init; a note names it.
+func TestInstallerEnrollUnremovableMarker(t *testing.T) {
+	t.Parallel()
+	for name, args := range map[string][]string{
+		"approve":    {"enroll", "--approve", "--server", "wss://example.invalid"},
+		"join token": {"enroll", "--server", "wss://example.invalid/agent/v1/ws"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			rg := newRig(t)
+			bundle := makeBundle(t, "0.2.0")
+			mustInstall(t, bundle, rg, writeOKConfig(t))
+			setEnrollState(t, rg, pendingState)
+			markPersist(t, rg)
+			marker := filepath.Join(rg.root, "var/lib/bot-agent/last_hello")
+			if err := os.MkdirAll(filepath.Join(marker, "x"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			const token = "EnrollTokenValue1234"
+			res := runBundle(t, bundle, rg, token+"\n", args...)
+			if res.code != 0 {
+				res.fail(t, token, "enroll")
+			}
+			if !strings.Contains(res.stdout, "note: could not remove the hello marker (/var/lib/bot-agent/last_hello); remove it by hand") {
+				res.fail(t, token, "no note")
+			}
+			if !strings.Contains(res.stdout, "summary: ") {
+				res.fail(t, token, "no summary")
+			}
+		})
+	}
+	t.Run("enrol request state", func(t *testing.T) {
+		t.Parallel()
+		rg := newRig(t)
+		bundle := makeBundle(t, "0.2.0")
+		mustInstall(t, bundle, rg, writeOKConfig(t))
+		setEnrollState(t, rg, pendingState)
+		state := filepath.Join(rg.root, "var/lib/bot-agent/enroll-pending.json")
+		if err := os.MkdirAll(filepath.Join(state, "x"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		res := runBundle(t, bundle, rg, "", "enroll", "--approve", "--server", "wss://example.invalid")
+		if !strings.Contains(res.stdout, "note: could not remove the enrol request state (/var/lib/bot-agent/enroll-pending.json); remove it by hand") {
+			res.fail(t, "", "no note")
+		}
+		// The enrol went past the failed removal: the agent and the runner
+		// socket started, and the wait ends with its usual message, since a
+		// directory is never read as a pending state.
+		if !strings.Contains(res.stdout, "systemctl restart bot-agent.service") || !strings.Contains(res.stdout, "systemctl enable --now bot-agent-runner.socket") ||
+			res.code == 0 || !strings.Contains(res.stderr, "no answer from the server yet") {
+			res.fail(t, "", "stopped at the removal")
+		}
+	})
+}

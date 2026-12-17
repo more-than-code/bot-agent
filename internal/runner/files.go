@@ -223,6 +223,12 @@ func renderEnv(env map[string]string) string {
 // The mode is set before the bytes are written. When this process is root,
 // the temp file is chowned to root before the write.
 func atomicWrite(path string, data []byte, mode os.FileMode) error {
+	return atomicWriteGroup(path, data, mode, 0)
+}
+
+// atomicWriteGroup is atomicWrite with group gid (owner root) when this
+// process is root.
+func atomicWriteGroup(path string, data []byte, mode os.FileMode, gid int) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
@@ -239,7 +245,7 @@ func atomicWrite(path string, data []byte, mode os.FileMode) error {
 		}
 	}()
 	if os.Geteuid() == 0 {
-		if err := f.Chown(0, 0); err != nil {
+		if err := f.Chown(0, gid); err != nil {
 			_ = f.Close()
 			return err
 		}

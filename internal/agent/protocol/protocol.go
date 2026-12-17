@@ -15,7 +15,7 @@ import (
 
 const (
 	Version      = 1
-	AgentVersion = "0.2.23"
+	AgentVersion = "0.2.24"
 	MaxFrame     = 1 << 20
 	MaxSamples   = 5000
 	CmdlineMax   = 1024
@@ -356,6 +356,29 @@ type TaskReject struct {
 	// (agent-protocol v1.23): a key name such as "env" or
 	// "spec.secret_env", never a value. Omitted when there is none.
 	Field string `json:"field,omitempty"`
+	// Cause is why an image task was refused with policy_denied
+	// (agent-protocol v1.33): one of the RejectCause values, never a value
+	// from the task or the policy. Omitted when there is none.
+	Cause string `json:"cause,omitempty"`
+}
+
+// The task_reject causes of policy_denied (agent-protocol v1.33).
+const (
+	CauseImagesOff     = "images_off"
+	CauseProject       = "project"
+	CauseImage         = "image"
+	CauseDigest        = "digest"
+	CauseSharedNetwork = "shared_network"
+	CauseHostNetwork   = "host_network"
+)
+
+// ValidRejectCause reports a task_reject cause the agent may send.
+func ValidRejectCause(s string) bool {
+	switch s {
+	case CauseImagesOff, CauseProject, CauseImage, CauseDigest, CauseSharedNetwork, CauseHostNetwork:
+		return true
+	}
+	return false
 }
 
 // TaskResult is resent until task_ack. ErrorCode is null on success.

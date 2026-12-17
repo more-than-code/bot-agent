@@ -137,8 +137,8 @@ if [ "${BOT_AGENT_INSTALLER_TEST:-}" = "1" ] && [ -n "${BOT_AGENT_INSTALLER_HELL
   esac
   HELLO_WAIT=$BOT_AGENT_INSTALLER_HELLO_WAIT
 fi
-# The agent touches last_hello in its state directory each time the server
-# acknowledges its hello: /var/lib/bot-agent unless BOT_AGENT_STATE_DIR in
+# The agent rewrites last_hello (by rename, with the org the server named)
+# in its state directory each time the server acknowledges its hello: /var/lib/bot-agent unless BOT_AGENT_STATE_DIR in
 # /etc/bot-agent/env names another (hello_marker_path).
 HELLO_STATE_DEFAULT=/var/lib/bot-agent
 
@@ -1999,8 +1999,9 @@ require_running_version() {
 }
 
 # hello_marker_path prints the host path of the agent's hello marker:
-# BOT_AGENT_STATE_DIR from the env file when it is set (the last one wins,
-# parsed by the same rules as env_credential_ready, never evaluated),
+# BOT_AGENT_STATE_DIR from the env file when it is set (the last one wins
+# and an empty one is the default, parsed by the same rules as
+# env_credential_ready, never evaluated),
 # else /var/lib/bot-agent, plus /last_hello. A value that is not a plain
 # absolute path fails.
 hello_marker_path() {
@@ -2034,9 +2035,9 @@ hello_marker_path() {
           fi
           ;;
       esac
-      if [ -n "$_val" ]; then
-        _hm_dir=$_val
-      fi
+      # The last assignment wins and an empty one is the default, as
+      # systemd's EnvironmentFile gives the agent (DD izgz).
+      _hm_dir=${_val:-$HELLO_STATE_DEFAULT}
     done < "$ENV_DEST"
     _line=
     _trim=
@@ -3081,7 +3082,7 @@ read_enroll_state() {
   ES_EXPIRES=$(printf '%s\n' "$_es_body" | sed -n 's/.*"expires_at":"\([^"]*\)".*/\1/p' | head -n 1)
   _es_body=
   case "$ES_STATUS" in
-    pending|denied|expired|unsupported|rejected) ;;
+    pending|denied|expired|unsupported|rejected|lost) ;;
     *) ES_STATUS=unreadable ;;
   esac
   case "$ES_LINK" in
@@ -3098,6 +3099,24 @@ read_enroll_state() {
     ES_STATUS=unreadable
   fi
   return 0
+}
+
+# drop_agent_file PATH LABEL removes a file the bot-agent user owns in the
+# agent's state directory after init (DD g13w). One that cannot be removed
+# (a directory) does not stop the enrol: it is never read as state or as a
+# hello, so the note is enough. PATH is the installer's own value.
+drop_agent_file() {
+  rm -f -- "$1" 2>/dev/null || say "note: could not remove the ${2} (${1#"$ROOT"}); remove it by hand"
+}
+
+# forget_hello_marker deletes the hello marker after a new enrol (DD zu3x):
+# it names the org of the previous credential, and check would print that
+# org until the agent's first hello with the new one.
+forget_hello_marker() {
+  if _fh_mk=$(hello_marker_path); then
+    drop_agent_file "$_fh_mk" "hello marker"
+  fi
+  _fh_mk=
 }
 
 # report_enrolled_org is check's line for an enrolled host: the org the
@@ -3130,16 +3149,18 @@ report_enroll_state() {
     pending) say "enroll pending ${ES_LINK} expires ${ES_EXPIRES:-unknown}" ;;
     denied|expired) say "enroll ${ES_STATUS}: run install.sh enroll --server URL --approve again" ;;
     unsupported|rejected) say "enroll refused by the server: use a join token" ;;
+    lost) say "enroll approved, but the agent never got its credential: delete the host in the console, then run install.sh enroll --server URL --approve again" ;;
     *) say "enroll state unreadable" ;;
   esac
 }
 
 # wait_enroll_state waits up to ENROLL_WAIT seconds for the agent's first
-# answer to its enrol request.
+# answer to its enrol request. A pending state with link $1 (an earlier
+# request's) is not an answer.
 wait_enroll_state() {
   _i=0
   while :; do
-    if read_enroll_state; then
+    if read_enroll_state && { [ -z "${1:-}" ] || [ "$ES_STATUS" != "pending" ] || [ "$ES_LINK" != "$1" ]; }; then
       return 0
     fi
     if [ "$_i" -ge "$ENROLL_WAIT" ]; then
@@ -3203,16 +3224,23 @@ do_enroll_approve() {
     fail "refusing symlink ${ENV_HOST}"
   fi
   chown -h bot-agent:bot-agent "$ENV_DEST" || fail "env chown failed"
-  # A state file from an earlier request would answer the wait below.
-  if _es=$(enroll_state_path); then
-    rm -f "$_es"
+  # A state file from an earlier request would answer the wait below. A
+  # running agent still pending on that request can write it again before
+  # the restart, so the wait also skips its link (DD q0qn).
+  _stale_link=
+  if read_enroll_state && [ "$ES_STATUS" = "pending" ]; then
+    _stale_link=$ES_LINK
   fi
+  if _es=$(enroll_state_path); then
+    drop_agent_file "$_es" "enrol request state"
+  fi
+  forget_hello_marker
   systemctl daemon-reload || fail "daemon-reload failed"
   enroll_start_agent || fail "enroll failed"
   if [ "$RUNNER" = "1" ] || [ "$WANT_RUNNER" = "1" ]; then
     run_socket_action enable || fail "enroll failed"
   fi
-  if ! wait_enroll_state; then
+  if ! wait_enroll_state "$_stale_link"; then
     [ -z "$_bak" ] || rm -f "$_bak"
     fail "enroll failed: no answer from the server yet; check with: sudo install.sh check"
   fi
@@ -3230,7 +3258,7 @@ do_enroll_approve() {
       else
         rm -f "$ENV_DEST"
       fi
-      rm -f "$_es"
+      drop_agent_file "$_es" "enrol request state"
       fail "this server does not support approval enrol; use a join token"
       ;;
     *)
@@ -3295,6 +3323,7 @@ do_enroll() {
     precheck_fail "enroll failed"
   fi
   mark_mutated
+  forget_hello_marker
   if [ "$INSECURE" = "1" ]; then
     install_insecure_dropin || fail "drop-in failed"
   fi
