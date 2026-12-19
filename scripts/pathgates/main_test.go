@@ -14,13 +14,15 @@ import (
 
 const module = "github.com/more-than-code/bot-agent"
 
+// repoRoot is two folders up from this package, so the tests also run on a
+// tree without git, such as git archive of a version commit.
 func repoRoot(t *testing.T) string {
 	t.Helper()
-	out, err := exec.Command("git", "rev-parse", "--show-toplevel").Output()
+	root, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {
-		t.Fatalf("git rev-parse: %v", err)
+		t.Fatal(err)
 	}
-	return strings.TrimSpace(string(out))
+	return root
 }
 
 func loadRepoMap(t *testing.T) (Map, string) {
@@ -33,17 +35,40 @@ func loadRepoMap(t *testing.T) (Map, string) {
 	return m, root
 }
 
+// trackedFiles lists the repository's files: git ls-files in a checkout,
+// otherwise every file under root (a git archive holds only tracked files).
 func trackedFiles(t *testing.T, root string) []string {
 	t.Helper()
-	cmd := exec.Command("git", "ls-files")
-	cmd.Dir = root
-	out, err := cmd.Output()
-	if err != nil {
-		t.Fatalf("git ls-files: %v", err)
+	var files []string
+	if _, err := os.Stat(filepath.Join(root, ".git")); err == nil {
+		cmd := exec.Command("git", "ls-files")
+		cmd.Dir = root
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("git ls-files: %v", err)
+		}
+		files = strings.Split(strings.TrimSpace(string(out)), "\n")
+	} else {
+		err := filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if d.IsDir() {
+				if d.Name() == "node_modules" {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+			rel, err := filepath.Rel(root, p)
+			files = append(files, filepath.ToSlash(rel))
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
-	files := strings.Split(strings.TrimSpace(string(out)), "\n")
 	if len(files) < 100 {
-		t.Fatalf("git ls-files listed %d files; want the whole repository", len(files))
+		t.Fatalf("found %d files; want the whole repository", len(files))
 	}
 	return files
 }
@@ -55,6 +80,24 @@ func TestEveryTrackedFileInAGroup(t *testing.T) {
 	for _, f := range trackedFiles(t, root) {
 		if len(m.GroupsOf(f)) == 0 {
 			t.Errorf("%s is in no group of %s: add it to the group whose checks read it, or to all", f, MapFile)
+		}
+	}
+}
+
+// A file in two groups skips a check when either group allows it, so an
+// overlap must not hide a check: groups that share a file share a skip list.
+func TestNoFileInGroupsWithDifferentSkips(t *testing.T) {
+	m, root := loadRepoMap(t)
+	skips := map[string][]string{}
+	for _, g := range m.Groups {
+		skips[g.Name] = g.Skip
+	}
+	for _, f := range trackedFiles(t, root) {
+		groups := m.GroupsOf(f)
+		for _, g := range groups[min(1, len(groups)):] {
+			if !slices.Equal(skips[g], skips[groups[0]]) {
+				t.Errorf("%s is in groups %v, which skip different checks: keep it in one group", f, groups)
+			}
 		}
 	}
 }
