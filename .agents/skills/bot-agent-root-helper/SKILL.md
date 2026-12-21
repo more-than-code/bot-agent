@@ -29,6 +29,5 @@ The helper runs as root on every enrolled host. A change to what it may do, or t
 
 - Unit tests for every refusal path, not only the happy path.
 - Run tests as a non-root user (`runuser -u <test user> -- go test ...`). As root, the permission and mode tests fail or test the wrong thing.
-- `go test -race` on the changed packages and always on `./internal/agent/run/...`.
-- `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build ./cmd/...`, and the same with `GOARCH=arm64`.
+- `bash scripts/gates.sh` in full (AGENTS.md "Merging into dev"): it includes `go test -race ./...` and the linux amd64 and arm64 builds of `./cmd/...`.
 - Never install, upgrade or restart the agent or helper on a host from a session. Hosts are upgraded through `upgrade_agent` after a signed release.
