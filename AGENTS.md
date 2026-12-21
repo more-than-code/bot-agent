@@ -12,14 +12,13 @@ The Deploybot host agent (`cmd/bot-agent`, `internal/agent/`) and its socket-act
 
 ## Gates (bot-agent)
 
-Change gates, for each pull request in bot-agent; paste each command and its result into the pull request:
+Change gates, the same for every pull request in bot-agent: `bash scripts/gates.sh` from the repo root, as a non-root user (as root, the permission and file-mode tests fail or test the wrong thing; cloud sessions run as root, so use `runuser` to a test user). It runs, in order, and stops at the first failure:
 
-- `gofmt -l .` prints nothing, then `go build ./...`, `go vet ./...` and `go test -count=1 ./...` (this includes the installer and packaging tests in `packaging/`).
-- Run the tests as a non-root user: as root, the permission and file-mode tests fail or test the wrong thing. Cloud sessions run as root, so use `su`/`runuser` to a test user.
-- `go test -race` on the changed packages, and always on `./internal/agent/run/...`.
-- A change to `packaging/` or the helper: also `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build ./cmd/...` and the same with `GOARCH=arm64`. Hosts run both.
+- `go`: `gofmt -l .` prints nothing; `go build ./... && go vet ./...`; `go test -count=1 ./...` (this includes the installer and packaging tests in `packaging/`); `go test -count=1 -tags release ./internal/release` (the release keys are real).
+- `race`: `go test -race -count=1 ./...`.
+- `cross`: `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath ./cmd/...` and the same with `GOARCH=arm64`. Hosts run both.
 
-Path map (`.github/path-gates.json`): `go run ./scripts/pathgates origin/dev` lists the change gates a branch needs. Checks: `go` (gofmt, build, vet, test), `race` (the `-race` runs), `cross` (the linux amd64 and arm64 builds). Group `docs` (`docs/`, every `.md`, skills) skips all three; `agent` (`cmd/bot-agent/` and the agent packages the helper does not import) and `legacy` (the Telegraf renderer and its files) skip `cross`; `helper` (every other `cmd/`, `internal/runner`, `internal/upgrade`, `internal/release`, `packaging/` and the agent packages `bot-agent-runner` imports) and `all` (workflows, scripts, `go.mod`, `LICENSE`, Skill Forge files) skip nothing. A check is skipped only when every changed file is in a group that may skip it; a file in no group, or an empty diff, runs every check. Every tracked file must be in a group, and a package the helper imports must not skip `cross` (`scripts/pathgates` tests). Release gates always run everything.
+Paste the command and its result into the pull request.
 
 Release gates, run by Main Dev on `git archive` of the version commit: `go test -count=1 ./...` (with the packaging and installer suite), `go test -race ./internal/agent/run/...`, and the four linux binaries (`bot-agent` and `bot-agent-runner`, amd64 and arm64) built twice with `CGO_ENABLED=0 -trimpath -ldflags "-s -w"` and `cmp`-equal. A change gate failure blocks the commit; a release gate failure blocks the tag.
 
@@ -28,6 +27,17 @@ Releases (`docs/spec-release-workflow.md`): a release thread's version commit se
 - Sessions never read the signing keys, never approve a pending deployment, never use AWS credentials for the signing account, and never change environments, environment secrets or variables, rulesets, repository settings, or the KMS key and IAM role. A change to `.github/workflows/`, `scripts/release-bundle.sh`, `cmd/release-sign` or `internal/release` is Tier 3 and goes through a reviewed PR.
 
 A change to `runner.toml` is Tier 3, like the agent protocol, the installer and the root helper.
+
+## Merging into dev
+
+CI does not run on pull requests into `dev`, and no check is required on `dev`; the gates run on people's and threads' machines instead (Joe, 2026-12-21).
+
+1. The author runs `bash scripts/gates.sh` in full on the branch, with the latest `origin/dev` merged in, before opening the pull request, and pastes the result.
+2. An independent review thread, never the author, merges each pull request into `dev`. On its own machine it merges the latest `origin/dev` into the PR branch, runs `bash scripts/gates.sh` in full (every check, the same set CI runs on a release), and merges only if all of them pass. If `dev` moves before the merge, it merges the new `dev` in and runs the gates again. It never rebases a pushed branch.
+3. The release pull request (`dev` into `main`) runs `.github/workflows/checks.yml` once on the combined diff: `scripts/pathgates` picks the checks from the path map and the job runs `scripts/gates.sh` with them. A push to `main` or a manual run (`workflow_dispatch`) runs every check. A red release run means a dev merge skipped step 2: fix it on `dev` first.
+4. `checks.yml` runs only on `pull_request` into `main`, `push` to `main` and `workflow_dispatch`, on GitHub-hosted runners (a public repo never uses the shared self-hosted runner). Keep its triggers and `scripts/gates.sh` in line with this section.
+
+Path map (`.github/path-gates.json`): `go run ./scripts/pathgates origin/main` lists the checks the release pull request will run. Checks: `go` (gofmt, build, vet, test), `race` (the `-race` runs), `cross` (the linux amd64 and arm64 builds). Group `docs` (`docs/`, every `.md`, skills) skips all three; `agent` (`cmd/bot-agent/` and the agent packages the helper does not import) and `legacy` (the Telegraf renderer and its files) skip `cross`; `helper` (every other `cmd/`, `internal/runner`, `internal/upgrade`, `internal/release`, `packaging/` and the agent packages `bot-agent-runner` imports) and `all` (workflows, scripts, `go.mod`, `LICENSE`, Skill Forge files) skip nothing. A check is skipped only when every changed file is in a group that may skip it; a file in no group, or an empty diff, runs every check. Every tracked file must be in a group, and a package the helper imports must not skip `cross` (`scripts/pathgates` tests). Release gates always run everything.
 
 ## Legacy Telegraf renderer
 
