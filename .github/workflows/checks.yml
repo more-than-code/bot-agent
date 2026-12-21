@@ -2,14 +2,15 @@
 #
 # Runs on a pull request into main (the release PR from dev), on a push to
 # main and by hand. It never runs on pull requests into dev: before each dev
-# merge the review thread runs scripts/gates.sh in full on the PR branch with
-# the latest origin/dev merged in, and no check is required on dev.
+# merge the review thread runs `scripts/gates.sh --changed` (the checks the
+# same path map selects) on the PR branch with the latest origin/dev merged
+# in, and no check is required on dev.
 #
 # On a pull request, scripts/pathgates reads the path map
 # (.github/path-gates.json) and the combined diff against main, and the job
 # runs only the checks it needs; a push to main, a manual run or a classifier
 # error runs every check. The job always reports one result under its name.
-# A red run here means a dev merge skipped the full gates: fix it on dev.
+# A red run here means a dev merge skipped its path-selected gates: fix it on dev.
 name: checks
 
 on:
