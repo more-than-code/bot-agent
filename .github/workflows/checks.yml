@@ -1,22 +1,21 @@
 # Change gates on release pull requests (AGENTS.md "Merging into dev").
 #
-# Runs on a pull request into main (the release PR from dev), on a push to
-# main and by hand. It never runs on pull requests into dev: before each dev
-# merge the review thread runs `scripts/gates.sh --changed` (the checks the
-# same path map selects) on the PR branch with the latest origin/dev merged
-# in, and no check is required on dev.
+# Runs on a pull request into main (the release PR from dev) and by hand. It
+# never runs on pull requests into dev: before each dev merge the review thread
+# runs the checks the same path map selects, on the PR branch with the latest
+# origin/dev merged in, and no check is required on dev. It does not run again
+# on the push to main: the release PR has just run it on the same content, and
+# release.yml runs the release gates there (Joe, 2026-12-22).
 #
-# On a pull request, scripts/pathgates reads the path map
-# (.github/path-gates.json) and the combined diff against main, and the job
-# runs only the checks it needs; a push to main, a manual run or a classifier
-# error runs every check. The job always reports one result under its name.
+# On a pull request, the product-kit path-gates action reads the path map
+# (.github/path-gates.json, from main) and the combined diff against main, and
+# the job runs only the checks it needs; a manual run or an error in the
+# decision runs every check. The job always reports one result under its name.
 # A red run here means a dev merge skipped its path-selected gates: fix it on dev.
 name: checks
 
 on:
   pull_request:
-    branches: [main]
-  push:
     branches: [main]
   workflow_dispatch:
 
@@ -49,30 +48,24 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
+      # The path map's own test: every tracked file is in a group, every glob matches a file.
+      - name: path map coverage (.github/path-gates.json)
+        uses: more-than-code/product-kit/actions/path-gates@f45fb397763c19d369a9826f94bda541742513dc # actions/path-gates/v0.3.0
+        with:
+          coverage: 'true'
+      # On a pull request: which checks the changed files let this job skip (output skip, a JSON
+      # array). Any other event, or any error, skips nothing.
       - name: path gates (.github/path-gates.json)
+        id: path
+        uses: more-than-code/product-kit/actions/path-gates@f45fb397763c19d369a9826f94bda541742513dc # actions/path-gates/v0.3.0
+      - name: checks to run
         id: gates
         env:
-          EVENT: ${{ github.event_name }}
-          BASE_REF: ${{ github.base_ref }}
+          SKIP: ${{ steps.path.outputs.skip }}
         run: |
-          set -euo pipefail
-          skip=""
-          if [ "$EVENT" = pull_request ]; then
-            if out=$(go run ./scripts/pathgates "origin/$BASE_REF"); then
-              echo "$out"
-              skip=$(sed -n 's/^skip: //p' <<<"$out")
-            else
-              echo "pathgates failed: run every check"
-            fi
-          else
-            echo "$EVENT: run every check"
-          fi
-          run=""
-          for c in go race cross; do
-            case " $skip " in *" $c "*) ;; *) run="$run $c" ;; esac
-          done
-          echo "run:$run"
-          echo "run=${run# }" >> "$GITHUB_OUTPUT"
+          run=$(jq -rn --argjson skip "$SKIP" '["go", "race", "cross"] - $skip | join(" ")')
+          echo "run: $run"
+          echo "run=$run" >> "$GITHUB_OUTPUT"
       - name: gates (scripts/gates.sh)
         if: steps.gates.outputs.run != ''
         env:

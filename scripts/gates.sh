@@ -1,11 +1,10 @@
 #!/usr/bin/env bash
-# The change gates, the same commands CI (.github/workflows/checks.yml) runs on
-# a release pull request. Authors run `--changed` before opening a pull request
-# into dev, and the review thread runs it on the PR branch with the latest
-# origin/dev merged in, before it merges (AGENTS.md "Merging into dev").
+# The change gates' commands. The path map (.github/path-gates.json, `commands`)
+# calls this once per check before a merge into dev, and CI
+# (.github/workflows/checks.yml) calls it on a release pull request with the
+# checks the map leaves. How to run the ones a branch needs: AGENTS.md "Merging
+# into dev".
 #
-#   scripts/gates.sh --changed [base]  the checks the path map selects for the
-#                                      changes since base (default origin/dev)
 #   scripts/gates.sh                   every check: go, race, cross
 #   scripts/gates.sh go cross          only those checks (CI passes what the path map leaves)
 #
@@ -14,24 +13,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-if [ "${1:-}" = --changed ]; then
-	# Only the checks the path map selects for this branch's changes since the
-	# merge base with base (default origin/dev), as CI does on a release PR.
-	base=${2:-origin/dev}
-	if out=$(go run ./scripts/pathgates "$base"); then
-		echo "$out"
-		read -r -a checks <<<"$(sed -n 's/^run: *//p' <<<"$out")"
-		if [ ${#checks[@]} -eq 0 ]; then
-			echo "gates: the path map selects no checks for these changes"
-			exit 0
-		fi
-	else
-		echo "gates: pathgates failed, running every check"
-		checks=()
-	fi
-else
-	checks=("$@")
-fi
+checks=("$@")
 [ ${#checks[@]} -gt 0 ] || checks=(go race cross)
 has() {
 	local c
@@ -54,6 +36,8 @@ if has go; then
 	go test -count=1 ./...
 	echo "== go test -count=1 -tags release ./internal/release (release keys are real)"
 	go test -count=1 -tags release ./internal/release
+	echo "== node --test scripts/path-map.test.mjs (the path map against the code)"
+	node --test scripts/path-map.test.mjs
 fi
 
 if has race; then

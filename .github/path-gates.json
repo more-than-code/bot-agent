@@ -1,5 +1,10 @@
 {
   "checks": ["go", "race", "cross"],
+  "commands": {
+    "go": "bash scripts/gates.sh go",
+    "race": "bash scripts/gates.sh race",
+    "cross": "bash scripts/gates.sh cross"
+  },
   "groups": [
     {
       "name": "docs",
