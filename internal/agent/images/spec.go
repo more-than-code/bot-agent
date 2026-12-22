@@ -7,6 +7,10 @@ type Port struct {
 	Host      int  `json:"host"`
 	Container int  `json:"container"`
 	Public    bool `json:"public"`
+	// Private is agent-protocol v1.34: also publish on the host's private
+	// address. It is marshalled only when true, so a spec without it is
+	// unchanged.
+	Private bool `json:"private,omitempty"`
 }
 
 // Volume is a named project volume. Name is the short form; the helper
@@ -63,6 +67,21 @@ const NetworkHost = "host"
 // HostNetwork reports ImageSpec network "host".
 func (s ImageSpec) HostNetwork() bool {
 	return s.Network != nil && *s.Network == NetworkHost
+}
+
+// PrivatePorts reports a port published on the host's private address
+// (agent-protocol v1.34). With network "host" nothing is published, so
+// private has no effect there.
+func (s ImageSpec) PrivatePorts() bool {
+	if s.HostNetwork() {
+		return false
+	}
+	for _, p := range s.Ports {
+		if p.Private {
+			return true
+		}
+	}
+	return false
 }
 
 // MaxNetworks bounds ImageSpec networks (agent-protocol v1.13 item 3).
@@ -380,7 +399,7 @@ func checkPorts(ports []Port) string {
 		if p.Host < 1 || p.Host > 65535 || p.Container < 1 || p.Container > 65535 {
 			return "ports"
 		}
-		if hosts[p.Host] {
+		if hosts[p.Host] || (p.Public && p.Private) {
 			return "ports"
 		}
 		hosts[p.Host] = true

@@ -167,6 +167,20 @@ func TestValidateHelloAndReject(t *testing.T) {
 	if err := ValidateAgent([]byte(withPrograms)); err != nil {
 		t.Fatal(err)
 	}
+	// v1.34: private_ports carries an address only with an interface.
+	for pp, ok := range map[string]bool{
+		`{"interface":"","address":""}`:                  true,
+		`{"interface":"wt0","address":""}`:               true,
+		`{"interface":"wt0","address":"100.64.0.1"}`:     true,
+		`{"interface":"","address":"100.64.0.1"}`:        false,
+		`{"interface":"docker0","address":"172.17.0.1"}`: false,
+		`{"interface":"eth0","address":"203.0.113.5"}`:   false,
+	} {
+		frame := strings.Replace(withPrograms, `"allow_shell":false`, `"allow_shell":false,"private_ports":`+pp, 1)
+		if err := ValidateAgent([]byte(frame)); (err == nil) != ok {
+			t.Errorf("%s: %v", pp, err)
+		}
+	}
 	disabled := strings.Replace(hello, `"capabilities":["metrics","probe"]`, `"capabilities":["metrics","probe"],"programs":{"enabled":false,"run_as":[],"allow_shell":false,"policy_hash":"`+strings.Repeat("ab", 32)+`"}`, 1)
 	if err := ValidateAgent([]byte(disabled)); err != nil {
 		t.Fatal(err)

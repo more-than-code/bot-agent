@@ -16,6 +16,7 @@ import (
 	"github.com/more-than-code/bot-agent/internal/agent/edge"
 	"github.com/more-than-code/bot-agent/internal/agent/images"
 	"github.com/more-than-code/bot-agent/internal/agent/policy"
+	"github.com/more-than-code/bot-agent/internal/agent/privateaddr"
 	"github.com/more-than-code/bot-agent/internal/agent/programs"
 	"github.com/more-than-code/bot-agent/internal/agent/redact"
 )
@@ -353,7 +354,19 @@ func doDeploy(ctx context.Context, in []byte, pol policy.Policy, sys Sys) []byte
 	}
 	defer unlock()
 	return withEntry(ctx, sys, req.Project, req.Entry, func(eng engine, host string) []byte {
-		body, code := buildCreate(req.Project, req.Entry, req.Digest, req.SpecHash, req.EnvHash, host, req.Spec, env, req.Files, pol.Images, pol.AllowPublicPorts, hostEnvSum, pol.CgroupnsMode())
+		// v1.34: read now, before any container is stopped, parked or
+		// replaced, so a refusal leaves the entry as it was.
+		privateAddr := ""
+		if req.Spec.PrivatePorts() {
+			privateAddr = privateaddr.Resolve(pol.PrivateInterface, sys.interfaces)
+			if privateAddr == "" {
+				if sys.Logf != nil {
+					sys.Logf("bot-agent-runner: private_interface %s is down, missing, or does not have exactly one private IPv4 address", pol.PrivateInterface)
+				}
+				return imgErr(sys, programs.ReasonPrivateAddress)
+			}
+		}
+		body, code := buildCreate(req.Project, req.Entry, req.Digest, req.SpecHash, req.EnvHash, host, req.Spec, env, req.Files, pol.Images, pol.AllowPublicPorts, privateAddr, hostEnvSum, pol.CgroupnsMode())
 		if code != "" {
 			return imgErr(sys, code)
 		}
@@ -392,7 +405,7 @@ func doDeploy(ctx context.Context, in []byte, pol policy.Policy, sys Sys) []byte
 }
 
 // precheckDeploy is the part of create that does not need the host id:
-// allowlist, digest pin, public ports and shared networks. It runs before
+// allowlist, digest pin, public and private ports, and shared networks. It runs before
 // the flock and before any Engine call. It returns the policy definitions of
 // the spec's shared networks, in spec order.
 func precheckDeploy(req images.DeployRequest, pol policy.Policy) ([]policy.SharedNetwork, string) {
@@ -408,6 +421,10 @@ func precheckDeploy(req images.DeployRequest, pol policy.Policy) ([]policy.Share
 		if p.Public && !pol.AllowPublicPorts {
 			return nil, programs.ReasonPolicy
 		}
+	}
+	// v1.34 re-check: a private port only when root named the interface.
+	if req.Spec.PrivatePorts() && pol.PrivateInterface == "" {
+		return nil, programs.ReasonPolicy
 	}
 	// v1.21 item 3 re-check: network "host" only for a listed project.
 	if req.Spec.HostNetwork() && !pol.HostNetworkAllowed(req.Project) {

@@ -214,6 +214,10 @@ func parseDeploy(raw []byte, pol policy.Policy, rollback bool) (ImageReq, string
 	if req.Spec.HostNetwork() && !pol.HostNetworkAllowed(req.Project) {
 		return req, "policy_denied", protocol.CauseHostNetwork
 	}
+	// v1.34: a private port only when root named the private interface.
+	if req.Spec.PrivatePorts() && pol.PrivateInterface == "" {
+		return req, "policy_denied", protocol.CausePrivatePort
+	}
 	return req, "", ""
 }
 

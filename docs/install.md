@@ -103,7 +103,7 @@ The written file has `enabled`, `projects`, and `images`, and is `root:root` mod
 - `projects` lists the project slugs allowed to deploy **programs and images** here (programs from v0.2.8). A program or image for a project that is not listed is refused, even when the organization has given that project `deploy` access to this host. On a host that several projects use, list every project that should deploy here. Use the slug. A slug is lowercase letters, digits, and dashes, such as `your-project`. The project name in the console can be different. List at most 32 slugs; a longer list makes the file invalid. One slug must not be another slug plus `-` and more text, as with `acme` and `acme-web`. That pair leaves both programs and images off, and `check` prints `projects_overlap=true`.
 - Taking a project out of `projects` does not stop its running programs. Start and Restart are refused for it; Stop, status and logs still work. When the agent starts, it logs one line for each such unit: `bot-agent: program unit <unit> is for project <slug>, which is not in projects`.
 - `max_containers` is how many containers this host may run. If you omit it, the limit is 20. A value you set must be from 1 to 200.
-- A port that is not public always binds `127.0.0.1`. `allow_public_ports = false` refuses a port marked public. `allow_public_ports = true` binds those ports on `0.0.0.0`.
+- A port that is not public always binds `127.0.0.1`. `allow_public_ports = false` refuses a port marked public. `allow_public_ports = true` binds those ports on `0.0.0.0`. A port marked private needs `private_interface` (see "Private network ports").
 - Programs use `run_as`, `dirs`, `exec_allow`, `allow_shell`, and `max_programs`. `dirs` are absolute directories; a program's working directory must be inside one of them after symlinks are resolved. `exec_allow` lists absolute paths that must match exactly; it has no wildcards. A command given as a bare name runs `<dir>/node_modules/.bin/<name>` when that file is inside the working directory, and otherwise the `exec_allow` entry with that file name. `run_as` drops root, an account whose uid is below 1000, an account whose primary gid is below 1000, and an account whose primary group is `root` or `0`. Set `max_programs`. If you omit it, the limit is 0 and no program can start. Leave `allow_shell = false` unless this host should run a shell.
 - Set `enabled = true` when the lists are reviewed. Nothing runs while it is `false`.
 
@@ -178,6 +178,32 @@ The helper creates the network on the first deploy that needs it, with the subne
 
   The first command must print nothing before you run the second.
 - After a revoke, a container created on the network still has it. A rollback to the `-prev` container, or a start of such a container, attaches it to the network again. Remove the container to end that. `policy check` reads only the file and cannot see Docker, so use `docker network inspect` as above to find containers still attached.
+
+### Private network ports
+
+From bot-agent 0.2.25 (agent-protocol v1.34). A port can also be published on this host's address in a private network, so that services on your other hosts reach it at `<private address>:<port>` and the internet does not. Use any private network the host already has: a mesh tool such as Tailscale (`tailscale0`) or NetBird (`wt0`), or a cloud private network. Deploybot does not install or configure it. Root names the interface:
+
+```toml
+private_interface = "tailscale0"
+```
+
+- Without the line, or with `""`, private ports are off and a deploy with one is refused. The installer never writes the line, and the console can't change it.
+- The name has at most 15 letters, digits, `_`, `.` or `-` and starts with a letter or digit. `lo` and names that start with `docker`, `br-` or `veth` are refused (`invalid: parse`). `policy check` prints `private_interface=<name>` as its last line.
+- The interface must be up and have exactly one IPv4 address in `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16` or `100.64.0.0/10`. Otherwise the deploy fails with "the host's private interface has no usable address", and the running container is left alone. The helper's log names the interface.
+- A private port is published on `127.0.0.1` and on the private address. Health checks and routes keep using `127.0.0.1`.
+- The setting covers the whole host: every project in `projects` may publish private ports.
+- **Who can connect** is up to the private network. Everyone its rules let through reaches the port, so set those rules there (for example Tailscale's access controls).
+- **Cloud private addresses.** The range check does not prove that an address is private. On a cloud machine whose internal address is mapped to a public one, the internet reaches the port unless the cloud firewall closes it. Prefer the mesh tool's interface.
+- **Address changes.** The agent reads the address when it connects, so the console shows a new one after `sudo systemctl restart bot-agent`. Do the same if the agent started before the private network was up. A container keeps the address it was created with: after a change, deploy the entry again with **Force**.
+- **Reboots.** Docker binds the address when it starts a container. If Docker starts before the private network is up, the container fails to start. Make Docker wait, for example `sudo systemctl edit docker.service` with these lines (use your tool's unit name):
+
+```ini
+[Unit]
+Wants=tailscaled.service
+After=tailscaled.service
+```
+
+- An older agent rejects the key as `unknown_key`, which turns programs and images off. Upgrade the agent first, then add the line and restart the agent. Remove the line before going back to an older agent.
 
 ### Edge (public addresses)
 
@@ -283,7 +309,7 @@ container_cgroupns = "host"
 
 - The value is `"private"` (the default when the line is absent) or `"host"`. Any other value makes the policy invalid (`invalid: parse`).
 - **What it costs:** in `host` mode a container can read the host's cgroup hierarchy (resource usage of the host's other services). Use it only on a host that needs it, for images you trust. Memory, PIDs and log limits still apply.
-- `policy check` prints `container_cgroupns=private` or `host` as its last line.
+- `policy check` prints `container_cgroupns=private` or `host`.
 - The console can't change this key, even when `console_policy = true`.
 - An older agent rejects the key as `unknown_key`, which turns programs and images off. Upgrade the agent to 0.2.16 first, then add the key and restart the agent.
 

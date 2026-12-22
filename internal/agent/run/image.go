@@ -343,10 +343,10 @@ func (a *agent) deployJob(ctx context.Context, task protocol.Task, req tasks.Ima
 		return a.deployResultWhy(task, outcomeFor(code), digest, nil, missingStatus(), tail(), codeWhy(code), ex)
 	}
 	st := resp.Status
-	// With shared networks the helper may refuse (v1.17 item 2) and must
-	// find the previous container still there; it removes it itself after
-	// its checks.
-	if st.State != "missing" && len(req.Spec.Networks) == 0 {
+	// With shared networks (v1.17 item 2) or a private port (v1.34) the
+	// helper may refuse and must find the previous container still there;
+	// it removes it itself after its checks.
+	if st.State != "missing" && len(req.Spec.Networks) == 0 && !req.Spec.PrivatePorts() {
 		code, err = a.removeContainer(ctx, req.Project, req.Entry)
 		if err != nil {
 			return a.deployResult(task, "failed", digest, nil, st, tail(), ex)

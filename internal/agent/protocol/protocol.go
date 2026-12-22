@@ -162,6 +162,19 @@ type Programs struct {
 	// ConsolePolicy is true: the host's root agreed to show it to org
 	// owners and admins. Otherwise image patterns are never sent.
 	ImagePatterns []string `json:"image_patterns,omitempty"`
+	// PrivatePorts is the v1.34 private network summary, sent whenever the
+	// policy is valid. Older agents omit it; the server reads that as no
+	// support for private ports.
+	PrivatePorts *PrivatePorts `json:"private_ports,omitempty"`
+}
+
+// PrivatePorts is hello.programs.private_ports (agent-protocol v1.34).
+// Interface is the policy's private_interface, "" when the key is off.
+// Address is that interface's private IPv4 address when the agent
+// connected, "" when it had none.
+type PrivatePorts struct {
+	Interface string `json:"interface"`
+	Address   string `json:"address"`
 }
 
 // HostFileHello is one hello.programs.host_files item (agent-protocol
@@ -370,12 +383,14 @@ const (
 	CauseDigest        = "digest"
 	CauseSharedNetwork = "shared_network"
 	CauseHostNetwork   = "host_network"
+	// CausePrivatePort is agent-protocol v1.34.
+	CausePrivatePort = "private_port"
 )
 
 // ValidRejectCause reports a task_reject cause the agent may send.
 func ValidRejectCause(s string) bool {
 	switch s {
-	case CauseImagesOff, CauseProject, CauseImage, CauseDigest, CauseSharedNetwork, CauseHostNetwork:
+	case CauseImagesOff, CauseProject, CauseImage, CauseDigest, CauseSharedNetwork, CauseHostNetwork, CausePrivatePort:
 		return true
 	}
 	return false

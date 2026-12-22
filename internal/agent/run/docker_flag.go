@@ -21,6 +21,10 @@ const dockerHoldPasses = 2
 // The helper journal names the host's API version.
 const networksLine = "shared networks need Docker 25 (API 1.44); this host's Docker is older (the bot-agent-runner journal names its API version)"
 
+// privateAddressLine is the task line for a deploy the helper refused
+// because the host's private interface has no usable address (v1.34).
+const privateAddressLine = "the host's private interface has no usable address"
+
 // dockerFlag is hello.programs.docker. up follows every discovery pass;
 // sent is what the current session's hello carried; diff counts the passes
 // in a row whose up differs from sent. lastDown is the last reconnect for a
@@ -98,11 +102,17 @@ func (a *agent) tasksBusy() bool {
 // result keeps at most tailLines lines, so the last tailLines-1 log lines
 // follow the reason line.
 func refusalLines(code string, lines []string) []string {
-	if code != programs.ReasonNetworksDocker {
+	var line string
+	switch code {
+	case programs.ReasonNetworksDocker:
+		line = networksLine
+	case programs.ReasonPrivateAddress:
+		line = privateAddressLine
+	default:
 		return lines
 	}
 	if len(lines) > tailLines-1 {
 		lines = lines[len(lines)-(tailLines-1):]
 	}
-	return append([]string{networksLine}, lines...)
+	return append([]string{line}, lines...)
 }

@@ -53,7 +53,7 @@ type UnitInfo struct {
 func FixedReason(reason string) string {
 	switch reason {
 	case ReasonPolicy, ReasonBadSpec, ReasonNotOwned, ReasonVerb, ReasonIO,
-		ReasonConflict, ReasonDocker, ReasonImage, ReasonNetworksDocker, ReasonStartFailed,
+		ReasonConflict, ReasonDocker, ReasonImage, ReasonNetworksDocker, ReasonPrivateAddress, ReasonStartFailed,
 		agentupgrade.ReasonBusy, agentupgrade.ReasonNotNewer,
 		// Only docker_df (agent-protocol v1.25) emits these two.
 		dockerusage.ReasonDisabled, dockerusage.ReasonTimeout:
