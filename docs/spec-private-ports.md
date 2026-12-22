@@ -1,6 +1,6 @@
 # Spec: publish a port on the host's private address (agent-protocol v1.34, api-v1 v1.83)
 
-Rev 1, 2026-12-22. DD yo0o (DEF-20261222-let-an-entry-publish-a-port-on-the-host-yo0o, requirement). Tier 3: `runner.toml`, the root helper, the agent protocol and api-v1. Pairs a bot-agent PR and a bot-control-plane PR. **Status: waiting for Joe's approval. No code until then.** No migration.
+Rev 1, 2026-12-22. DD yo0o (DEF-20261222-let-an-entry-publish-a-port-on-the-host-yo0o, requirement). Tier 3: `runner.toml`, the root helper, the agent protocol and api-v1. Pairs a bot-agent PR and a bot-control-plane PR. **Status: approved by Joe on 2026-12-22 ("both", to the approval question that listed the recommended choices D2 and D3).** The two-host test (D4) is not approved yet: Joe is asked after the release. No migration.
 
 Background: the research "Private network tool for Deploybot" (2026-12-22, linked from the DD item) recommends that Deploybot stays tool-neutral: it uses whatever private network a host already has (Tailscale, NetBird, Headscale, EasyTier, a cloud VPC) and installs none itself.
 
@@ -179,10 +179,10 @@ Revert either PR. Without the agent half the API refuses private ports as `unsup
 
 ## 12. Decisions for Joe
 
-- **D1. Approve the design** as written.
-- **D2. Host-wide or per project.** Recommended: host-wide, like `allow_public_ports`. A per-project list (as shared networks have) can be added later without breaking the key.
-- **D3. Address refresh.** Recommended: read at connect only. A periodic re-check that reconnects on change can follow if stale addresses show up in practice.
-- **D4. The two-host test** in section 9, and which hosts. It is run only on your yes.
+- **D1. Approve the design** as written. **Approved, 2026-12-22.**
+- **D2. Host-wide or per project.** Recommended: host-wide, like `allow_public_ports`. A per-project list (as shared networks have) can be added later without breaking the key. **Joe: host-wide.**
+- **D3. Address refresh.** Recommended: read at connect only. A periodic re-check that reconnects on change can follow if stale addresses show up in practice. **Joe: at connect only.**
+- **D4. The two-host test** in section 9, and which hosts. It is run only on Joe's yes. **Open: asked after the release.**
 
 ## 13. Recommendation
 
