@@ -1,6 +1,7 @@
 package tasks
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -24,6 +25,10 @@ func TestPolicyCause(t *testing.T) {
 	off := on
 	off.Enabled = false
 	off.Images = []string{}
+	private := on
+	private.PrivateInterface = "tailscale0"
+	hostNet := on
+	hostNet.HostNetworkProjects = []string{"acme"}
 	good := deploySpec(false, "")
 	cases := []struct {
 		name, kind string
@@ -40,6 +45,11 @@ func TestPolicyCause(t *testing.T) {
 		{"shared network", "image_deploy", on, withNetworks(good, `["ee"]`), "policy_denied", protocol.CauseSharedNetwork},
 		{"undefined network", "image_deploy", on, withNetworks(good, `["zz"]`), "policy_denied", protocol.CauseSharedNetwork},
 		{"host network", "image_deploy", on, withNetwork(good, `"host"`), "policy_denied", protocol.CauseHostNetwork},
+		{"private port", "image_deploy", on, withPrivatePort(good), "policy_denied", protocol.CausePrivatePort},
+		{"private port rollback", "image_rollback", on, asRollback(withPrivatePort(good)), "policy_denied", protocol.CausePrivatePort},
+		{"private port allowed", "image_deploy", private, withPrivatePort(good), "", ""},
+		{"private port on the host network", "image_deploy", hostNet, withNetwork(withPrivatePort(good), `"host"`), "", ""},
+		{"private and public", "image_deploy", private, []byte(strings.Replace(string(withPrivatePort(good)), `"public":false`, `"public":true`, 1)), "bad_spec", ""},
 		{"accepted", "image_deploy", on, good, "", ""},
 		{"bad spec", "image_deploy", on, []byte(`{`), "bad_spec", ""},
 	}
@@ -61,8 +71,16 @@ func TestPolicyCause(t *testing.T) {
 	}
 }
 
+func withPrivatePort(spec []byte) []byte {
+	return []byte(strings.Replace(string(spec), `"public":false`, `"public":false,"private":true`, 1))
+}
+
+func asRollback(spec []byte) []byte {
+	return []byte(strings.TrimSuffix(string(spec), "}") + `,"digest":"` + imgDigest + `"}`)
+}
+
 func TestValidRejectCause(t *testing.T) {
-	for _, ok := range []string{"images_off", "project", "image", "digest", "shared_network", "host_network"} {
+	for _, ok := range []string{"images_off", "project", "image", "digest", "shared_network", "host_network", "private_port"} {
 		if !protocol.ValidRejectCause(ok) {
 			t.Fatalf("refused %q", ok)
 		}

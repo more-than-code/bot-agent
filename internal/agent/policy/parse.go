@@ -5,6 +5,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/more-than-code/bot-agent/internal/agent/privateaddr"
 )
 
 // parsed is a syntactically accepted file. run_as names are not filtered yet.
@@ -27,8 +29,10 @@ type parsed struct {
 	upgradeProxy  string
 	consolePolicy bool
 	// cgroupns is the v1.24 container_cgroupns key; empty when absent.
-	cgroupns  string
-	hostFiles hostFileKeys
+	cgroupns string
+	// privateIface is the v1.34 private_interface key; empty when absent.
+	privateIface string
+	hostFiles    hostFileKeys
 	// hostNetwork and hostEnv are the v1.21 keys; nil when absent.
 	hostNetwork []string
 	hostEnv     []string
@@ -41,7 +45,7 @@ type parsed struct {
 // parseTOML accepts the v1.3 keys, the v1.4 image keys, the v1.13 shared
 // network keys, the v1.15 edge key, the v1.18 host file keys, the v1.20
 // agent_upgrade key and the v1.21 host network and host env keys,
-// and the v1.22 console_policy key. Unknown keys,
+// the v1.22 console_policy key and the v1.34 private_interface key. Unknown keys,
 // duplicates, and wrong types return a fixed reason. Values are not
 // included in the reason. Pattern and slug checks happen in Load.
 func parseTOML(data []byte) (parsed, string) {
@@ -169,6 +173,13 @@ func parseTOML(data []byte) (parsed, string) {
 				return parsed{}, "parse"
 			}
 			out.cgroupns = v
+		case "private_interface":
+			// An empty value is the same as no key: private ports are off.
+			v, rest, ok := parseString(rest)
+			if !ok || strings.TrimSpace(rest) != "" || (v != "" && !privateaddr.ValidInterface(v)) {
+				return parsed{}, "parse"
+			}
+			out.privateIface = v
 		case "agent_upgrade_https_proxy":
 			v, rest, ok := parseString(rest)
 			if !ok || strings.TrimSpace(rest) != "" || !ValidUpgradeProxy(v) {
@@ -235,7 +246,7 @@ func knownKey(k string) bool {
 		"images", "projects", "max_containers", "allow_public_ports",
 		"shared_networks", "shared_network_projects", "edge", "agent_upgrade",
 		"agent_upgrade_https_proxy", "host_network_projects", "host_env_files", "host_env_images", "console_policy",
-		"container_cgroupns", "host_env_command", "host_env_healthcheck":
+		"container_cgroupns", "host_env_command", "host_env_healthcheck", "private_interface":
 		return true
 	default:
 		return isHostFileKey(k)

@@ -47,6 +47,8 @@ func codeWhy(code string) string {
 		return "the container runtime on the host could not start the container (see the bot-agent-runner log on the host)"
 	case programs.ReasonNetworksDocker:
 		return "shared networks need Docker 25 or later on the host"
+	case programs.ReasonPrivateAddress:
+		return privateAddressLine + ": check the private network on the host"
 	case programs.ReasonHelper:
 		return "the Docker helper is not available on the host"
 	case "":

@@ -43,6 +43,7 @@
         "internal/agent/hostpolicy/**",
         "internal/agent/images/**",
         "internal/agent/policy/**",
+        "internal/agent/privateaddr/**",
         "internal/agent/programs/**",
         "internal/agent/protocol/**",
         "internal/agent/redact/**"

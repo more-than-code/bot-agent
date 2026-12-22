@@ -17,6 +17,7 @@ import (
 	"github.com/more-than-code/bot-agent/internal/agent/conn"
 	"github.com/more-than-code/bot-agent/internal/agent/discover"
 	"github.com/more-than-code/bot-agent/internal/agent/policy"
+	"github.com/more-than-code/bot-agent/internal/agent/privateaddr"
 	"github.com/more-than-code/bot-agent/internal/agent/protocol"
 	"github.com/more-than-code/bot-agent/internal/agent/results"
 	"github.com/more-than-code/bot-agent/internal/agent/spool"
@@ -67,6 +68,9 @@ type Options struct {
 	// is the host's; only tests set it.
 	PolicyExec policy.ExecFS
 	Helper     Helper
+	// Interfaces reads one network interface (v1.34). Nil is the kernel;
+	// only tests set it.
+	Interfaces privateaddr.Lookup
 	// MachineID is the file whose contents feed the container host label.
 	// Empty means /etc/machine-id. Tests set a fixture path.
 	MachineID string
