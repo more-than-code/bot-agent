@@ -2,6 +2,7 @@ package run
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/more-than-code/bot-agent/internal/agent/images"
@@ -15,9 +16,11 @@ import (
 
 const (
 	// restoreBudget bounds bringing the previous container back. It does
-	// not come out of the task's budget, which may be used up, and it fits
-	// in systemd's 90 s stop timeout (waitSwaps).
+	// not come out of the task's budget, which may be used up,.
 	restoreBudget = 60 * time.Second
+	// swapWaitMax bounds how long a stopping agent waits for a swap. It is
+	// under systemd's default 90 s stop timeout.
+	swapWaitMax = 75 * time.Second
 	// stopSettle is how long a previous container that still runs is
 	// watched when the helper's answer does not say whether a stop is under
 	// way. Docker finishes a stop after its client has gone.
@@ -38,34 +41,55 @@ const (
 	swapLost
 )
 
-// restorePrevious makes the container that ran before a failed
-// container_deploy run again. pre is its status from before the deploy.
-// unsure means the helper's answer does not rule out a stop still under
-// way. It re-reads the state before every step, so repeating is safe.
-// last is the newest status read, else pre's.
-func (a *agent) restorePrevious(ctx context.Context, req tasks.ImageReq, pre images.StatusResult, unsure bool) (swapEnd, images.ImageStatus) {
+// runningID is the id of the entry's container when it runs now, from
+// container_list. ok is false when Docker did not answer.
+func (a *agent) runningID(ctx context.Context, name string) (id string, ok bool) {
+	items, err := a.listAll(ctx)
+	if err != nil {
+		return "", false
+	}
+	if it, found := findListed(items, name); found && it.State == "running" {
+		return it.ID, true
+	}
+	return "", true
+}
+
+// restorePrevious makes container id, which ran under name before a failed
+// container_deploy, run again. The id is what tells it from the new one and
+// from an older -prev: hashes and start times do not, since a forced
+// redeploy keeps the hashes and Docker may restart a container by itself.
+// It re-reads the state before every step, so repeating is safe.
+func (a *agent) restorePrevious(ctx context.Context, req tasks.ImageReq, name, id, code string, callErr error) swapEnd {
 	// Detached: the task's deadline may have passed, or the agent may be
 	// stopping, and the app is down until this is done.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), restoreBudget)
 	defer cancel()
+	unsure := stopMaybePending(code, callErr)
 	start := a.now()
-	last := pre.Status
 	tries := 0
 	for {
-		resp, code, err := a.imageStatus(ctx, req.Project, req.Entry)
-		if err == nil && code == "" {
-			last = resp.Status
-			step := nextStep(pre, resp)
+		if items, err := a.listAll(ctx); err == nil {
+			it, found := findID(items, id)
+			step := ""
 			switch {
-			case step == "" && last.State != "running":
-				return swapLost, last
-			case step == "" && tries > 0:
-				return swapRestored, last
-			case step == "" && (!unsure || a.now().Sub(start) >= stopSettle):
-				return swapUntouched, last
-			case step != "" && tries == restoreTries:
-				return swapLost, last
-			case step != "":
+			case !found:
+				return swapLost
+			case strings.TrimPrefix(it.Name, "/") != name:
+				step = images.VerbRollback // parked on -prev
+			case it.State != "running" && refusedBeforeStop(code):
+				// It stopped by itself; the deploy did not touch it.
+				return swapUntouched
+			case it.State != "running":
+				step = images.VerbStart // stopped, not parked
+			case tries > 0:
+				return swapRestored
+			case !unsure || a.now().Sub(start) >= stopSettle:
+				return swapUntouched
+			}
+			if step != "" {
+				if tries == restoreTries {
+					return swapLost
+				}
 				tries++
 				if a.restoreStep(ctx, req, step) {
 					continue
@@ -73,7 +97,7 @@ func (a *agent) restorePrevious(ctx context.Context, req tasks.ImageReq, pre ima
 			}
 		}
 		if a.expired(ctx, start.Add(restoreBudget)) || a.sleep(ctx, imagePoll) != nil {
-			return swapLost, last
+			return swapLost
 		}
 	}
 }
@@ -85,34 +109,24 @@ func (a *agent) restoreStep(ctx context.Context, req tasks.ImageReq, verb string
 	return err == nil && code == ""
 }
 
-// nextStep is the helper verb that brings the previous container back:
-// container_rollback when it is parked on -prev, container_start when it
-// still has the entry's name but is stopped. "" means there is nothing to
-// do: it runs, or it is gone.
-//
-// StartedAt is the current container's identity. An older -prev from a
-// forced redeploy has the same hashes, and must not replace the container
-// when the helper refused before it touched anything.
-func nextStep(pre, now images.StatusResult) string {
-	st := now.Status
-	untouched := st.State != "missing" && sameText(st.StartedAt, pre.Status.StartedAt)
-	if !untouched && now.Prev != nil && sameText(now.Prev.Digest, pre.Status.Digest) &&
-		now.Prev.SpecHash == pre.SpecHash && now.Prev.FilesHash == pre.FilesHash {
-		return images.VerbRollback
+func findID(items []images.ContainerInfo, id string) (images.ContainerInfo, bool) {
+	for _, it := range items {
+		if it.ID == id {
+			return it, true
+		}
 	}
-	switch st.State {
-	case "running", "missing":
-		return ""
-	default:
-		return images.VerbStart
-	}
+	return images.ContainerInfo{}, false
 }
 
-func sameText(a, b *string) bool {
-	if a == nil || b == nil {
-		return a == b
+// refusedBeforeStop is a refusal the helper gives only before it stops
+// anything.
+func refusedBeforeStop(code string) bool {
+	switch code {
+	case programs.ReasonPolicy, programs.ReasonBadSpec, programs.ReasonNetworksDocker, programs.ReasonPrivateAddress:
+		return true
+	default:
+		return false
 	}
-	return *a == *b
 }
 
 // stopMaybePending reports a container_deploy answer that leaves open
@@ -123,8 +137,20 @@ func stopMaybePending(code string, err error) bool {
 
 // waitSwaps blocks until no deploy is between stopping one container and
 // having one run again. Run calls it before it returns, so an agent that is
-// told to stop does not leave the app down.
+// told to stop does not leave the app down. A stop ends the container_deploy
+// call at once (socketHelper), so restoreBudget covers what is left;
+// swapWaitMax bounds the whole wait whatever a helper does.
 func (a *agent) waitSwaps() {
-	a.swaps.Lock()
-	defer a.swaps.Unlock()
+	done := make(chan struct{})
+	go func() {
+		a.swaps.Lock()
+		a.swaps.Unlock() //lint:ignore SA2001 it only waits for the readers
+		close(done)
+	}()
+	t := time.NewTimer(swapWaitMax)
+	defer t.Stop()
+	select {
+	case <-done:
+	case <-t.C:
+	}
 }

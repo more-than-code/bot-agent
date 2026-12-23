@@ -324,8 +324,22 @@ func (a *agent) deployService(ctx context.Context, task protocol.Task, req tasks
 // container is brought back, on the same condition as after a failed health
 // wait: it was running.
 func (a *agent) swapContainer(ctx context.Context, task protocol.Task, req tasks.ImageReq, pre images.StatusResult, digest, onFail string, ex redact.Exact, secrets logSecrets) (res protocol.TaskResult, failed bool) {
+	name, _ := images.ContainerName(req.Project, req.Entry)
+	oldID := ""
+	if pre.Status.State == "running" && onFail == images.DeployFailRollback {
+		// Without its id the running container could not be brought back,
+		// so nothing is touched when Docker does not list it.
+		var ok bool
+		if oldID, ok = a.runningID(ctx, name); !ok {
+			return a.deployResultWhy(task, "failed", digest, nil, pre.Status, a.tailImage(ctx, req.Project, req.Entry, ex, secrets), whyHelper, ex), true
+		}
+	}
 	a.swaps.RLock()
 	defer a.swaps.RUnlock()
+	if ctx.Err() != nil {
+		// The agent is stopping or the time is up: do not begin a swap.
+		return a.deployResultWhy(task, "failed", digest, nil, pre.Status, nil, whyHelper, ex), true
+	}
 	code, detail, err := a.deployContainer(ctx, req, digest)
 	if err == nil && code == "" {
 		return protocol.TaskResult{}, false
@@ -340,18 +354,19 @@ func (a *agent) swapContainer(ctx context.Context, task protocol.Task, req tasks
 	if st.State != "running" {
 		return a.deployResultWhy(task, outcome, digest, nil, st, lines, why, ex), true
 	}
-	if onFail != images.DeployFailRollback {
-		if again, code, err := a.imageStatus(ctx, req.Project, req.Entry); err == nil && code == "" {
-			st = again.Status
+	if oldID != "" {
+		switch a.restorePrevious(ctx, req, name, oldID, code, err) {
+		case swapRestored:
+			outcome = "rolled_back"
+		case swapLost:
+			outcome = "rollback_failed"
 		}
-		return a.deployResultWhy(task, outcome, digest, nil, st, lines, why, ex), true
 	}
-	end, st := a.restorePrevious(ctx, req, pre, stopMaybePending(code, err))
-	switch end {
-	case swapRestored:
-		outcome = "rolled_back"
-	case swapLost:
-		outcome = "rollback_failed"
+	// The task's own time may be used up by now.
+	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), discoverHelperTimeout)
+	defer cancel()
+	if again, code, err := a.imageStatus(sctx, req.Project, req.Entry); err == nil && code == "" {
+		st = again.Status
 	}
 	return a.deployResultWhy(task, outcome, digest, nil, st, lines, why, ex), true
 }
@@ -1000,7 +1015,18 @@ func (a *agent) listContainers(ctx context.Context) ([]images.ContainerInfo, boo
 	}
 	hctx, cancel := context.WithTimeout(ctx, discoverHelperTimeout)
 	defer cancel()
-	raw, err := a.call(hctx, images.VerbList, []byte("{}"))
+	return a.listWithin(hctx)
+}
+
+// listAll is container_list on the caller's own time: a swap is rarer than
+// a health poll and must not fail because a busy host lists slowly.
+func (a *agent) listAll(ctx context.Context) ([]images.ContainerInfo, error) {
+	items, _, err := a.listWithin(ctx)
+	return items, err
+}
+
+func (a *agent) listWithin(ctx context.Context) ([]images.ContainerInfo, bool, error) {
+	raw, err := a.call(ctx, images.VerbList, []byte("{}"))
 	if err != nil {
 		return nil, false, err
 	}

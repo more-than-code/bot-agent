@@ -317,6 +317,8 @@ type keptFiles struct {
 
 func (k *keptFiles) call(verb string, body []byte) ([]byte, error) {
 	switch verb {
+	case images.VerbList:
+		return images.Encode(images.ListResponse{Items: []images.ContainerInfo{{ID: "cur", Name: "/acme-web", State: "running"}}}), nil
 	case images.VerbPull:
 		return images.Encode(images.PullResponse{Digest: imgDigest, ImageID: "sha256:image"}), nil
 	case images.VerbStatus:

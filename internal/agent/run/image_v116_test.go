@@ -107,7 +107,7 @@ func TestRestartLoopFailsDockerWait(t *testing.T) {
 		h.fn = restartAfter(seq, 1)
 		res := mustImage(t, a, "image_deploy", specWithHealth(false, hcFast), 300)
 		assertDeploy(t, res, "rolled_back", "failed")
-		if clock.sleeps() != 1 || !clock.now().Equal(start.Add(imagePoll)) || seq.listN != 2 || seq.rollbackStarts != 1 || seq.stops != 0 {
+		if clock.sleeps() != 1 || !clock.now().Equal(start.Add(imagePoll)) || seq.listN != 3 || seq.rollbackStarts != 1 || seq.stops != 0 {
 			t.Fatalf("sleeps %d now %s lists %d rolls %d stops %d calls %v", clock.sleeps(), clock.now(), seq.listN, seq.rollbackStarts, seq.stops, h.Calls())
 		}
 	})
@@ -147,7 +147,7 @@ func TestRestartLoopFailsDockerWait(t *testing.T) {
 		seq.waitErr = true
 		res := mustImage(t, a, "image_deploy", specWithHealth(false, hcFast), 300)
 		assertDeploy(t, res, "failed", "failed")
-		if seq.rollbackStarts != 0 || seq.stops != 0 || seq.listN != 1 {
+		if seq.rollbackStarts != 0 || seq.stops != 0 || seq.listN != 2 {
 			t.Fatalf("rolls %d stops %d lists %d calls %v", seq.rollbackStarts, seq.stops, seq.listN, h.Calls())
 		}
 	})
@@ -245,7 +245,11 @@ func TestExitedFailsDockerWait(t *testing.T) {
 			seq.health = tc.health
 			res := mustImage(t, a, "image_deploy", specWithHealth(false, hcFast), 300)
 			assertDeploy(t, res, tc.outcome, "failed")
-			if clock.sleeps() != 0 || seq.listN != 1 || seq.rollbackStarts != tc.rolls || seq.stops != tc.stops {
+			lists := 1
+			if tc.pre.State == "running" {
+				lists = 2 // one before the deploy, for the container's id
+			}
+			if clock.sleeps() != 0 || seq.listN != lists || seq.rollbackStarts != tc.rolls || seq.stops != tc.stops {
 				t.Fatalf("sleeps %d lists %d rolls %d stops %d calls %v", clock.sleeps(), seq.listN, seq.rollbackStarts, seq.stops, h.Calls())
 			}
 		})
@@ -269,7 +273,7 @@ func TestDockerWaitStatusRefusal(t *testing.T) {
 			seq.waitCode = tc.code
 			res := mustImage(t, a, "image_deploy", specWithHealth(false, hcFast), 300)
 			assertDeploy(t, res, tc.outcome, "failed")
-			if clock.sleeps() != 0 || seq.listN != 1 || seq.rollbackStarts != 0 || seq.stops != 0 {
+			if clock.sleeps() != 0 || seq.listN != 2 || seq.rollbackStarts != 0 || seq.stops != 0 {
 				t.Fatalf("sleeps %d lists %d rolls %d stops %d calls %v", clock.sleeps(), seq.listN, seq.rollbackStarts, seq.stops, h.Calls())
 			}
 		})
@@ -341,8 +345,9 @@ func TestRollbackPullReserve(t *testing.T) {
 			res := mustImage(t, a, "image_rollback", tc.spec, 120)
 			assertDeploy(t, res, "rolled_back", "failed")
 			// Status reads: rollbackKept, deployService, and after the
-			// rollback. None from the wait.
-			if clock.sleeps() != 0 || !clock.now().Equal(start.Add(70*time.Second)) || seq.listN != 0 ||
+			// rollback. None from the wait. The one list is the read of the
+			// running container's id before the deploy.
+			if clock.sleeps() != 0 || !clock.now().Equal(start.Add(70*time.Second)) || seq.listN != 1 ||
 				countVerb(h, images.VerbStatus) != 3 || seq.rollbackStarts != 1 || len(seq.logReqs) != 1 {
 				t.Fatalf("sleeps %d now %s lists %d rolls %d logs %d calls %v", clock.sleeps(), clock.now(), seq.listN, seq.rollbackStarts, len(seq.logReqs), h.Calls())
 			}
