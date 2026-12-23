@@ -75,6 +75,12 @@ func (s socketHelper) Call(ctx context.Context, verb string, body []byte) ([]byt
 	if d, ok := ctx.Deadline(); ok {
 		_ = conn.SetDeadline(d)
 	}
+	if verb == images.VerbDeploy {
+		// Closing the socket is what tells the helper to stop. Without it a
+		// cancelled call runs on to its deadline, and a stopping agent would
+		// wait for a deploy it then undoes. The other verbs keep running.
+		defer context.AfterFunc(ctx, func() { _ = conn.Close() })()
+	}
 	if _, err := conn.Write(append(frame, '\n')); err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()

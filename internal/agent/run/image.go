@@ -266,12 +266,14 @@ func (a *agent) deployService(ctx context.Context, task protocol.Task, req tasks
 			return a.deployResult(task, "unchanged", digest, nil, st, a.tailImage(ctx, req.Project, req.Entry, ex, secrets), ex)
 		}
 	}
-	var detail string
-	if code, detail, err = a.deployContainer(ctx, req, digest); err != nil {
-		return a.deployResultWhy(task, "failed", digest, nil, st, a.tailImage(ctx, req.Project, req.Entry, ex, secrets), whyHelper, ex)
+	// v1.9: on_deploy_failure picks the branch for image_deploy. rollback
+	// (the default) is the v1.6.1 rule below. image_rollback is unchanged.
+	onFail := images.DeployFailRollback
+	if task.Kind == "image_deploy" {
+		onFail = req.Spec.Health().OnDeployFailure
 	}
-	if code != "" {
-		return a.deployResultWhy(task, outcomeFor(code), digest, nil, st, refusalLines(code, a.tailImage(ctx, req.Project, req.Entry, ex, secrets)), refusalWhy(code, detail), ex)
+	if res, failed := a.swapContainer(ctx, task, req, resp, digest, onFail, ex, secrets); failed {
+		return res
 	}
 	w, done := a.noDockerHealth(wait.ctx, wait.by, req)
 	if !done {
@@ -286,12 +288,6 @@ func (a *agent) deployService(ctx context.Context, task protocol.Task, req tasks
 	}
 	if w.healthy {
 		return a.deployResult(task, "succeeded", digest, nil, w.last, a.tailImage(ctx, req.Project, req.Entry, ex, secrets), ex)
-	}
-	// v1.9: on_deploy_failure picks the branch for image_deploy. rollback
-	// (the default) is the v1.6.1 rule below. image_rollback is unchanged.
-	onFail := images.DeployFailRollback
-	if task.Kind == "image_deploy" {
-		onFail = req.Spec.Health().OnDeployFailure
 	}
 	if onFail == images.DeployFailKeep {
 		// The new container stays running; -prev stays parked.
@@ -319,6 +315,60 @@ func (a *agent) deployService(ctx context.Context, task protocol.Task, req tasks
 		last = again.Status
 	}
 	return a.deployResultWhy(task, "rolled_back", digest, nil, last, lines, w.why, ex)
+}
+
+// swapContainer is container_deploy for a service. failed is true when the
+// helper refused it or did not answer; res is then the task's result. pre is
+// the status from before it. The helper may have stopped and parked the
+// running container by then, so with on_deploy_failure rollback the previous
+// container is brought back, on the same condition as after a failed health
+// wait: it was running.
+func (a *agent) swapContainer(ctx context.Context, task protocol.Task, req tasks.ImageReq, pre images.StatusResult, digest, onFail string, ex redact.Exact, secrets logSecrets) (res protocol.TaskResult, failed bool) {
+	name, _ := images.ContainerName(req.Project, req.Entry)
+	oldID := ""
+	if pre.Status.State == "running" && onFail == images.DeployFailRollback {
+		// Without its id the running container could not be brought back,
+		// so nothing is touched when Docker does not list it.
+		var ok bool
+		if oldID, ok = a.runningID(ctx, name); !ok {
+			return a.deployResultWhy(task, "failed", digest, nil, pre.Status, a.tailImage(ctx, req.Project, req.Entry, ex, secrets), whyHelper, ex), true
+		}
+	}
+	a.swaps.RLock()
+	defer a.swaps.RUnlock()
+	if ctx.Err() != nil {
+		// The agent is stopping or the time is up: do not begin a swap.
+		return a.deployResultWhy(task, "failed", digest, nil, pre.Status, nil, whyHelper, ex), true
+	}
+	code, detail, err := a.deployContainer(ctx, req, digest)
+	if err == nil && code == "" {
+		return protocol.TaskResult{}, false
+	}
+	outcome, why := "failed", whyHelper
+	if err == nil {
+		outcome, why = outcomeFor(code), refusalWhy(code, detail)
+	}
+	// Read before a restore: after it the entry's name has the old log.
+	lines := refusalLines(code, a.tailImage(ctx, req.Project, req.Entry, ex, secrets))
+	st := pre.Status
+	if st.State != "running" {
+		return a.deployResultWhy(task, outcome, digest, nil, st, lines, why, ex), true
+	}
+	if oldID != "" {
+		switch a.restorePrevious(ctx, req, name, oldID, code, err) {
+		case swapRestored:
+			outcome = "rolled_back"
+		case swapLost:
+			outcome = "rollback_failed"
+		}
+	}
+	// The task's own time may be used up by now.
+	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), discoverHelperTimeout)
+	defer cancel()
+	if again, code, err := a.imageStatus(sctx, req.Project, req.Entry); err == nil && code == "" {
+		st = again.Status
+	}
+	return a.deployResultWhy(task, outcome, digest, nil, st, lines, why, ex), true
 }
 
 // failedAfterWait reports outcome failed with the container's status now
@@ -965,7 +1015,18 @@ func (a *agent) listContainers(ctx context.Context) ([]images.ContainerInfo, boo
 	}
 	hctx, cancel := context.WithTimeout(ctx, discoverHelperTimeout)
 	defer cancel()
-	raw, err := a.call(hctx, images.VerbList, []byte("{}"))
+	return a.listWithin(hctx)
+}
+
+// listAll is container_list on the caller's own time: a swap is rarer than
+// a health poll and must not fail because a busy host lists slowly.
+func (a *agent) listAll(ctx context.Context) ([]images.ContainerInfo, error) {
+	items, _, err := a.listWithin(ctx)
+	return items, err
+}
+
+func (a *agent) listWithin(ctx context.Context) ([]images.ContainerInfo, bool, error) {
+	raw, err := a.call(ctx, images.VerbList, []byte("{}"))
 	if err != nil {
 		return nil, false, err
 	}

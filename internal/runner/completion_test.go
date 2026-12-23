@@ -125,3 +125,33 @@ func TestRestartNotRunningUnchanged(t *testing.T) {
 		t.Fatalf("container %s %s", gotID, st)
 	}
 }
+
+// The state a refused start leaves behind is one container_rollback can
+// undo: the agent calls it to bring the previous container back (DD 5908).
+func TestRollbackAfterFailedDeployStart(t *testing.T) {
+	e, root := twoFileDeploys(t)
+	orig := currentID(e)
+	setStartFail := func(v bool) {
+		e.fake.mu.Lock()
+		e.fake.startFail = v
+		e.fake.mu.Unlock()
+	}
+	setStartFail(true)
+	raw := e.call(images.VerbDeploy, mustJSON(t, fileDeploy("v3")))
+	if imgCode(t, raw) != programs.ReasonStartFailed {
+		t.Fatalf("deploy %s", raw)
+	}
+	if id, st := state(e, "mohiguide-web-prev"); id != orig || st == "running" || containerNames(e)["mohiguide-web"] {
+		t.Fatalf("prev %s %s names %v", id, st, containerNames(e))
+	}
+	setStartFail(false)
+	if raw := e.call(images.VerbRollback, mustJSON(t, entryReq("web"))); imgCode(t, raw) != "" {
+		t.Fatalf("rollback %s", raw)
+	}
+	if id, st := state(e, "mohiguide-web"); id != orig || st != "running" {
+		t.Fatalf("current %s %s", id, st)
+	}
+	if slotFile(t, root, "mohiguide-web") != "v2" {
+		t.Fatal("the original's files")
+	}
+}

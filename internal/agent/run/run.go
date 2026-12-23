@@ -212,6 +212,7 @@ func Run(ctx context.Context, opt Options) error {
 		taskSlots: make(chan struct{}, maxRunningTasks),
 	}
 	a.life = ctx
+	defer a.waitSwaps()
 	// v1.20 item 2: the helper's last upgrade result, read once at start.
 	a.noteUpgradeResult(a.readUpgradeResult(ctx))
 	if pol.AgentUpgradeEnabled() {
@@ -337,6 +338,9 @@ type agent struct {
 	hostFilesWake wakeSignal
 	// life is Run's context; the v1.20 result poller outlives a session.
 	life context.Context
+	// swaps is read-held while a deploy may have the entry's container
+	// stopped (waitSwaps).
+	swaps sync.RWMutex
 	// lastUpgrade is the helper's last upgrade result (v1.20), under mu.
 	// upgradeSeq counts new results; upgradeSent is the last one the
 	// server got, in hello or the agent_upgrade_result frame.
