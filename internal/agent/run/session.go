@@ -177,7 +177,7 @@ func (a *agent) steady(ctx context.Context, c *websocket.Conn) error {
 	} else {
 		// This connection has not delivered a set. The agent object survives
 		// reconnects, so drop the previous connection's baseline. Otherwise an
-		// unchanged complete pass is held until ServicesRefreshEvery.
+		// unchanged complete pass would not apply the health checks again.
 		a.lastCanon = ""
 	}
 
@@ -241,7 +241,6 @@ func readLoop(ctx context.Context, c *websocket.Conn, events chan<- incoming, er
 
 func (a *agent) loop(ctx context.Context, w *writer, events <-chan incoming, errCh <-chan error) error {
 	now := a.opt.Now()
-	a.lastServicesSent = now
 	nextHost := now
 	nextProc := now
 	nextDisc := now.Add(a.opt.DiscoverEvery)
@@ -314,7 +313,7 @@ func (a *agent) loop(ctx context.Context, w *writer, events <-chan incoming, err
 				nextPing = now.Add(a.pingEvery)
 			}
 			if !now.Before(nextDisc) {
-				if err := a.maybeServices(ctx, w, now); err != nil {
+				if err := a.sendServices(ctx, w); err != nil {
 					return err
 				}
 				nextDisc = now.Add(a.opt.DiscoverEvery)
@@ -499,6 +498,8 @@ func (a *agent) discover(ctx context.Context) (discover.Result, bool) {
 			res = discover.ApplyOwned(res, owned)
 		}
 	}
+	var published map[int]bool
+	listed := false
 	// The edge (v1.15 item 5) is found through container_list too.
 	if a.policy.ImagesEnabled() || a.policy.EdgeEnabled() {
 		items, truncated, err := a.listContainers(ctx)
@@ -514,6 +515,7 @@ func (a *agent) discover(ctx context.Context) (discover.Result, bool) {
 			if truncated && a.listCutOnce.CompareAndSwap(false, true) {
 				a.opt.Log.Printf("bot-agent: container list truncated")
 			}
+			published, listed = discover.PublishedPorts(items), !truncated
 			if complete {
 				res = discover.ApplyContainers(res, items, a.machineHost(), a.policy.Projects)
 			}
@@ -529,6 +531,11 @@ func (a *agent) discover(ctx context.Context) (discover.Result, bool) {
 	// serviceFor keep the previous one.
 	if !complete {
 		return res, false
+	}
+	// Without the connections the set is still the host's set.
+	res.Activity, err = discover.Activity(a.opt.ProcRoot, res, published, listed)
+	if err != nil && a.activityOnce.CompareAndSwap(false, true) {
+		a.opt.Log.Printf("bot-agent: listener activity failed")
 	}
 	a.mu.Lock()
 	a.disc = res
@@ -615,21 +622,18 @@ func (a *agent) clearDockerGate() {
 	a.mu.Unlock()
 }
 
-func (a *agent) maybeServices(ctx context.Context, w *writer, now time.Time) error {
+func (a *agent) sendServices(ctx context.Context, w *writer) error {
 	res, complete := a.discover(ctx)
 	if !complete {
 		return nil
 	}
 	canon := canonical(res.Services)
-	changed := canon != a.lastCanon
-	if !changed && now.Sub(a.lastServicesSent) < a.opt.ServicesRefreshEvery {
-		return nil
-	}
-	if err := w.Send(ctx, protocol.Services{V: protocol.Version, Type: "services", Services: res.Services}); err != nil {
+	// v1.37: every pass is one look at the connections, so it is always sent.
+	if err := w.Send(ctx, protocol.Services{V: protocol.Version, Type: "services", Services: res.Services, ListenerActivity: res.Activity}); err != nil {
 		return err
 	}
+	changed := canon != a.lastCanon
 	a.lastCanon = canon
-	a.lastServicesSent = now
 	if changed {
 		a.refilter(ctx)
 	}

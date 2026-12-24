@@ -1,6 +1,6 @@
 # Spec: host check, the agent and helper side (agent-protocol v1.37 and v1.38)
 
-Rev 2, 2026-12-24 (review corrections; nothing Joe approved changes). DD owbr (`DEF-20261224-host-check-report-what-looks-unused-or-o-owbr`). Tier 3: the agent protocol, the root helper and `runner.toml`. **Status: approved by Joe on 2026-12-24 ("Approve as written", decision card), with the recommendations of the console spec, section 8.** Each step is built in its own pull requests.
+Rev 3, 2026-12-24 (section 1: how a published container port is recognised, after the measurement in 1a; approved by Joe on 2026-12-24, "Approve the correction", decision card). DD owbr (`DEF-20261224-host-check-report-what-looks-unused-or-o-owbr`). Tier 3: the agent protocol, the root helper and `runner.toml`. **Status: approved by Joe on 2026-12-24 ("Approve as written", decision card), with the recommendations of the console spec, section 8.** Each step is built in its own pull requests.
 
 Pairs with bot-control-plane `docs/spec-host-check.md`, which holds the goal, the console, the API and the decisions. That spec's step 1 needs nothing from the agent. This spec is its step 2 (v1.37) and step 3 (v1.38), each its own pull request and agent release.
 
@@ -31,13 +31,16 @@ The `services` frame gains one optional field, sent on every pass by an agent th
 
 - One element per listening port the frame reports, at most 500, ordered by port. `listens_on` is `loopback` when every listener on that port is on `127.0.0.1`, else `all` (discovery reads only `0.0.0.0`, `127.0.0.1` and `::`, unchanged).
 - The three booleans say whether at least one established connection of that class was in the table at this pass. They are left out when `measured` is false.
-- **A published container port is not measured.** With Docker's userland proxy on, each published port has a root-owned `docker-proxy` listener in the host's namespace; traffic from other machines is forwarded by the kernel and never reaches it, so its sockets show same-host calls only. The agent finds every process named `docker-proxy`, reads its command line (`/proc/<pid>/cmdline`, readable by every user) for `-host-port <n>`, and reports each such port with `measured: false` and `reason: "container_network"`. A `docker-proxy` whose command line cannot be read or parsed marks every root-owned listener that has no mapped process as not measured with the same reason, so a doubt never becomes a "none seen".
+- **A published container port is not measured.** Its traffic is forwarded by the kernel and never reaches the host's listener (measured, section 1a). The agent finds such ports in this order:
+  1. With the helper's `container_list` (images or edge on), every published host port in it is reported `measured: false`, `reason: "container_network"`. This holds with Docker's userland proxy on or off. A list that failed or was cut short counts as no list for the rules below, and the ports it does hold are still not measured.
+  2. Without that list, the agent finds every process named `docker-proxy` and reads its command line (`/proc/<pid>/cmdline`, readable by every user) for `-host-port <n>`.
+  3. Without that list, when a `docker-proxy` command line cannot be read or parsed, or when a process named `dockerd` runs and there is no `docker-proxy` at all (the proxy may be off), every root-owned listener that has no mapped process is reported as not measured with the same reason. The same holds when the agent cannot see other users' processes at all (`/proc` mounted with `hidepid`). So a doubt never becomes a "none seen"; the cost is that on such a host a real root program, such as sshd, reads "not measured" too.
 - Nothing else leaves the host: no remote address, no remote port, no count, no byte figure. A test on the encoded frame holds this.
 - `hello.programs` gains `listener_activity: true`, always sent. Servers from v0.2.55 ignore a flag they do not know (v1.31) and an older server ignores the unknown frame field, so there is no release order.
 
 ### Limits, which the console spec repeats to the person
 
-- Only sockets in the host's network namespace. Traffic to a container on a Docker network is not in these tables: the agent marks published ports as above, and the server marks containers that are not on the host network as not measured. The step 2 build starts by measuring this on a host with the userland proxy on and off.
+- Only sockets in the host's network namespace. Traffic to a container on a Docker network is not in these tables: the agent marks published ports as above, and the server marks containers that are not on the host network as not measured. Section 1a has the measurement.
 - The server counts looks per port: each frame says which ports were measured listeners at that pass.
 - A look once a minute sees only connections open at that moment. A program that serves a few short calls a day will usually show none.
 - TCP only. No UDP, no Unix sockets.
@@ -45,6 +48,20 @@ The `services` frame gains one optional field, sent on every pass by an agent th
 ### Cost
 
 Two more reads of files the agent already reads each minute, parsed in one pass with a map from local port to listener. On a host with 50,000 open connections the tables are a few megabytes; the parser reads them as a stream and keeps three booleans per port.
+
+## 1a. Measured before the build (2026-12-24)
+
+Docker Engine 29.10.2 with iptables, on a cloud machine, not on a real host. One container with a published port, one on the host network and one plain program; a second network namespace as "another machine". The table says whether `/proc/net/tcp` of the host held an established connection on the listening port while a client was connected.
+
+| Client | Published port, userland proxy on | Published port, userland proxy off | Host-network container | Program on the host |
+|---|---|---|---|---|
+| the host, by 127.0.0.1 | yes | **no** | yes | yes |
+| the host, by its own address | no | no | yes | yes |
+| another machine | **no** | **no** | yes | yes |
+| another container, by the host's address | yes | no | yes | yes |
+| Who holds the listener | `docker-proxy`, root | **`dockerd`, root** | the program | the program |
+
+So a published port cannot be measured in the host's table, as the spec said. Rev 2 also said that with the proxy off the host has no listener for the port. That is wrong for this version: `dockerd` itself holds one, and no connection ever shows on it, so an agent that looks only for `docker-proxy` would report "none seen" for a port that serves the internet. Rule 1 and the `dockerd` part of rule 3 above close that.
 
 ## 2. Step 3: unused images (agent-protocol v1.38)
 
@@ -112,7 +129,7 @@ All additive. Rollback: an older agent stops sending the field and rejects the t
 
 Step 2:
 1. A connection from `127.0.0.1` to a listener sets `local` for that port and nothing else; one from `10.0.0.5` sets `private`; one from `8.8.8.8` sets `public`; an IPv4-mapped one is classified as IPv4.
-2. A connection whose local port is not a reported listener is ignored. A malformed line is skipped. A port named by a `docker-proxy` command line is reported `measured: false`, and with an unreadable `docker-proxy` every unmapped root listener is.
+2. A connection whose local port is not a reported listener is ignored. A malformed line is skipped. A port published in `container_list` is reported `measured: false` with no `docker-proxy` running. Without the list, a port named by a `docker-proxy` command line is, and with an unreadable `docker-proxy`, or `dockerd` and no `docker-proxy`, every unmapped root listener is.
 3. The encoded frame contains no remote address or port (asserted on fixtures that hold some).
 4. A table with 50,000 connections is parsed within the discovery pass's time budget (a benchmark, not a gate).
 

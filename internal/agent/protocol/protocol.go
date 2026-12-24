@@ -157,6 +157,9 @@ type Programs struct {
 	// RemovePrev is the v1.35 flag: this agent's container_remove also
 	// removes the entry's kept -prev container. This agent always sets it.
 	RemovePrev bool `json:"remove_prev,omitempty"`
+	// ListenerActivity is the v1.37 flag: this agent sends
+	// listener_activity in every services frame. This agent always sets it.
+	ListenerActivity bool `json:"listener_activity,omitempty"`
 	// ConsolePolicy is the v1.22 opt-in: true only when the policy is valid
 	// and console_policy = true. Sent only when true, so an older API never
 	// sees it.
@@ -340,11 +343,31 @@ type AgentUpgradeResult struct {
 	Result agentupgrade.Result `json:"result"`
 }
 
-// Services is the discovered set. It is sent when the set changes and at least every 300s while connected.
+// Services is the discovered set. It is sent after every complete discovery
+// pass, once a minute (v1.37).
 type Services struct {
-	V        int          `json:"v"`
-	Type     string       `json:"type"`
-	Services []Discovered `json:"services"`
+	V                int                `json:"v"`
+	Type             string             `json:"type"`
+	Services         []Discovered       `json:"services"`
+	ListenerActivity []ListenerActivity `json:"listener_activity,omitempty"`
+}
+
+// ReasonContainerNetwork says a port is not measured because Docker forwards
+// its traffic without a socket on the host.
+const ReasonContainerNetwork = "container_network"
+
+// ListenerActivity is one listening port at one discovery pass (v1.37). Local,
+// Private and Public say whether a connection from there was open; they are
+// absent when the port is not measured. ListensOn is loopback or all, absent
+// for a published port the host has no listener for.
+type ListenerActivity struct {
+	Port      int    `json:"port"`
+	ListensOn string `json:"listens_on,omitempty"`
+	Measured  bool   `json:"measured"`
+	Reason    string `json:"reason,omitempty"`
+	Local     *bool  `json:"local,omitempty"`
+	Private   *bool  `json:"private,omitempty"`
+	Public    *bool  `json:"public,omitempty"`
 }
 
 // Ping is the application heartbeat.

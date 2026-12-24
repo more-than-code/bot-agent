@@ -24,8 +24,12 @@ type Result struct {
 	// this pass, keyed by the discovered name. It is not a wire field.
 	// Values are healthy, unhealthy, or starting. A null health is absent.
 	ContainerHealth map[string]string
-	byPID           map[int]string
-	byUnit          map[string]string
+	// Activity is this pass's listener_activity (v1.37).
+	Activity []protocol.ListenerActivity
+	byPID    map[int]string
+	byUnit   map[string]string
+	// rootPorts are root's listeners no process was found for.
+	rootPorts map[int]bool
 }
 
 // ServiceFor returns the discovered service name for pid, or for any
@@ -333,7 +337,7 @@ type group struct {
 }
 
 func build(listeners []listener, owners map[uint64]int, procRoot, passwd string) Result {
-	res := Result{byPID: map[int]string{}, byUnit: map[string]string{}}
+	res := Result{byPID: map[int]string{}, byUnit: map[string]string{}, rootPorts: map[int]bool{}}
 	groups := map[string]*group{}
 	var order []string
 	for i := range listeners {
@@ -346,6 +350,9 @@ func build(listeners []listener, owners map[uint64]int, procRoot, passwd string)
 	for _, ln := range listeners {
 		if !ln.known {
 			res.Unmapped++
+			if ln.uid == "0" {
+				res.rootPorts[ln.port] = true
+			}
 			key := "u:" + strconv.Itoa(ln.port)
 			g := groups[key]
 			if g == nil {
