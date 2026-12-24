@@ -1,0 +1,65 @@
+{
+  "checks": ["go", "race", "cross"],
+  "commands": {
+    "go": "bash scripts/gates.sh go",
+    "race": "bash scripts/gates.sh race",
+    "cross": "bash scripts/gates.sh cross"
+  },
+  "groups": [
+    {
+      "name": "docs",
+      "paths": ["docs/**", "**/*.md", ".agents/**", ".claude/**"],
+      "skip": ["go", "race", "cross"]
+    },
+    {
+      "name": "agent",
+      "paths": [
+        "cmd/bot-agent/**",
+        "internal/agent/config/**",
+        "internal/agent/conn/**",
+        "internal/agent/discover/**",
+        "internal/agent/fakeserver/**",
+        "internal/agent/probe/**",
+        "internal/agent/results/**",
+        "internal/agent/run/**",
+        "internal/agent/spool/**",
+        "internal/agent/tasks/**"
+      ],
+      "skip": ["cross"]
+    },
+    {
+      "name": "helper",
+      "paths": [
+        "cmd/**",
+        "internal/runner/**",
+        "internal/upgrade/**",
+        "internal/release/**",
+        "packaging/**",
+        "internal/agent/agentupgrade/**",
+        "internal/agent/collect/**",
+        "internal/agent/dockerusage/**",
+        "internal/agent/edge/**",
+        "internal/agent/hostfiles/**",
+        "internal/agent/hostpolicy/**",
+        "internal/agent/images/**",
+        "internal/agent/policy/**",
+        "internal/agent/privateaddr/**",
+        "internal/agent/programs/**",
+        "internal/agent/protocol/**",
+        "internal/agent/redact/**"
+      ],
+      "except": ["cmd/bot-agent/**", "cmd/render-telegraf/**"],
+      "skip": []
+    },
+    {
+      "name": "legacy",
+      "paths": ["services/**", "nodes.json", "telegraf/**", "sql/**", "internal/render/**", "cmd/render-telegraf/**"],
+      "skip": ["cross"]
+    },
+    {
+      "name": "all",
+      "paths": [".github/**", "scripts/**", "go.mod", "go.sum", ".gitignore", "LICENSE", "skill-forge.json", "skill-forge.lock.json"],
+      "skip": []
+    }
+  ]
+}

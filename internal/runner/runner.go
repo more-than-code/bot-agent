@@ -21,6 +21,7 @@ import (
 	"github.com/more-than-code/bot-agent/internal/agent/hostpolicy"
 	"github.com/more-than-code/bot-agent/internal/agent/images"
 	"github.com/more-than-code/bot-agent/internal/agent/policy"
+	"github.com/more-than-code/bot-agent/internal/agent/privateaddr"
 	"github.com/more-than-code/bot-agent/internal/agent/programs"
 	"github.com/more-than-code/bot-agent/internal/agent/protocol"
 	"github.com/more-than-code/bot-agent/internal/agent/redact"
@@ -83,6 +84,9 @@ type Sys struct {
 	// envOwner replaces a host env file's uid and gid (v1.21). Nil reads
 	// the stat; tests set it because they cannot chown to root.
 	envOwner policy.HostEnvOwner
+	// interfaces reads one network interface (v1.34). Nil is the kernel;
+	// only tests set it.
+	interfaces privateaddr.Lookup
 }
 
 // Handle runs one verb. in is the raw JSON object from stdin.

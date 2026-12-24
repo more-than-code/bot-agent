@@ -98,9 +98,10 @@ type createBody struct {
 	NetworkingConfig networkConfigBody   `json:"NetworkingConfig"`
 }
 
-// hostEnvSum is the SHA-256 of the merged host env file (v1.21 item 4),
+// privateAddr is the host's private address (v1.34), "" when the spec has
+// no private port. hostEnvSum is the SHA-256 of the merged host env file (v1.21 item 4),
 // stored as LabelHostEnv; "" when the entry has none.
-func buildCreate(project, entry, digest, specHash, envHash, host string, spec images.ImageSpec, env map[string]string, files []images.MountFile, patterns []string, allowPublic bool, hostEnvSum, cgroupns string) ([]byte, string) {
+func buildCreate(project, entry, digest, specHash, envHash, host string, spec images.ImageSpec, env map[string]string, files []images.MountFile, patterns []string, allowPublic bool, privateAddr, hostEnvSum, cgroupns string) ([]byte, string) {
 	ref, err := images.Parse(spec.Image)
 	if err != nil {
 		return nil, programs.ReasonBadSpec
@@ -211,6 +212,16 @@ func buildCreate(project, entry, digest, specHash, envHash, host string, spec im
 			body.HostConfig.PortBindings[key] = append(body.HostConfig.PortBindings[key], portBind{
 				HostIP: ip, HostPort: strconv.Itoa(p.Host),
 			})
+			// v1.34: a private port keeps loopback, which the health probe
+			// and the edge dial, and adds the private address.
+			if p.Private {
+				if p.Public || privateAddr == "" {
+					return nil, programs.ReasonBadSpec
+				}
+				body.HostConfig.PortBindings[key] = append(body.HostConfig.PortBindings[key], portBind{
+					HostIP: privateAddr, HostPort: strconv.Itoa(p.Host),
+				})
+			}
 		}
 	}
 	for _, v := range spec.Volumes {

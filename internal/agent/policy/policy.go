@@ -101,6 +101,10 @@ type Policy struct {
 	// without cgroup namespaces (OpenVZ); host mode lets a container see
 	// the host's cgroup tree.
 	ContainerCgroupns string
+	// PrivateInterface is the v1.34 private_interface key: the interface
+	// whose private IPv4 address a private port is also published on. Empty
+	// (the default, and on an invalid policy) means private ports are off.
+	PrivateInterface string
 }
 
 // Container cgroup namespace modes (agent-protocol v1.24).
@@ -348,6 +352,7 @@ func fromBytes(out Policy, data []byte, f Files) Policy {
 	out.HostEnvFiles = hostEnv
 	out.ConsolePolicy = parsed.consolePolicy
 	out.ContainerCgroupns = parsed.cgroupns
+	out.PrivateInterface = parsed.privateIface
 	out.Accounts = map[string]Account{}
 	for _, name := range kept {
 		out.Accounts[name] = users[name]

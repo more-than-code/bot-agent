@@ -211,7 +211,7 @@ func TestHelloEdge(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := `"env_hash":true,"edge":{"enabled":` + map[bool]string{true: "true", false: "false"}[on] + `,"image":"` + edge.Image + `"},"host_files":[],"agent_upgrade":false,"image_healthcheck_policy":true,"auto_action_lines":true}`
+		want := `"env_hash":true,"edge":{"enabled":` + map[bool]string{true: "true", false: "false"}[on] + `,"image":"` + edge.Image + `"},"host_files":[],"agent_upgrade":false,"image_healthcheck_policy":true,"auto_action_lines":true,"remove_prev":true,"private_ports":{"interface":"","address":""}}`
 		if !strings.HasSuffix(string(b), want) {
 			t.Fatalf("%s", b)
 		}

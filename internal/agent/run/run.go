@@ -17,6 +17,7 @@ import (
 	"github.com/more-than-code/bot-agent/internal/agent/conn"
 	"github.com/more-than-code/bot-agent/internal/agent/discover"
 	"github.com/more-than-code/bot-agent/internal/agent/policy"
+	"github.com/more-than-code/bot-agent/internal/agent/privateaddr"
 	"github.com/more-than-code/bot-agent/internal/agent/protocol"
 	"github.com/more-than-code/bot-agent/internal/agent/results"
 	"github.com/more-than-code/bot-agent/internal/agent/spool"
@@ -67,6 +68,9 @@ type Options struct {
 	// is the host's; only tests set it.
 	PolicyExec policy.ExecFS
 	Helper     Helper
+	// Interfaces reads one network interface (v1.34). Nil is the kernel;
+	// only tests set it.
+	Interfaces privateaddr.Lookup
 	// MachineID is the file whose contents feed the container host label.
 	// Empty means /etc/machine-id. Tests set a fixture path.
 	MachineID string
@@ -208,6 +212,7 @@ func Run(ctx context.Context, opt Options) error {
 		taskSlots: make(chan struct{}, maxRunningTasks),
 	}
 	a.life = ctx
+	defer a.waitSwaps()
 	// v1.20 item 2: the helper's last upgrade result, read once at start.
 	a.noteUpgradeResult(a.readUpgradeResult(ctx))
 	if pol.AgentUpgradeEnabled() {
@@ -333,6 +338,9 @@ type agent struct {
 	hostFilesWake wakeSignal
 	// life is Run's context; the v1.20 result poller outlives a session.
 	life context.Context
+	// swaps is read-held while a deploy may have the entry's container
+	// stopped (waitSwaps).
+	swaps sync.RWMutex
 	// lastUpgrade is the helper's last upgrade result (v1.20), under mu.
 	// upgradeSeq counts new results; upgradeSent is the last one the
 	// server got, in hello or the agent_upgrade_result frame.

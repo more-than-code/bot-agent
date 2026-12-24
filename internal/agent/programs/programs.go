@@ -35,6 +35,11 @@ const (
 	// v1.17 item 2). It passes only between the helper and the agent; the
 	// task result is outcome failed with a line that says why.
 	ReasonNetworksDocker = "shared_networks_need_docker25"
+	// ReasonPrivateAddress is container_deploy refused because the spec has
+	// a private port and the private_interface of runner.toml has no usable
+	// address (agent-protocol v1.34). Like ReasonNetworksDocker it passes
+	// only between the helper and the agent.
+	ReasonPrivateAddress = "private_address_unavailable"
 	// ReasonStartFailed is a container Docker created but could not start
 	// (the runtime refused it, for example a kernel without cgroup
 	// namespaces; agent-protocol v1.24). Docker itself answered, so it is

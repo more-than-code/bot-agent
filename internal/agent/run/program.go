@@ -9,6 +9,7 @@ import (
 
 	"github.com/more-than-code/bot-agent/internal/agent/discover"
 	"github.com/more-than-code/bot-agent/internal/agent/edge"
+	"github.com/more-than-code/bot-agent/internal/agent/privateaddr"
 	"github.com/more-than-code/bot-agent/internal/agent/programs"
 	"github.com/more-than-code/bot-agent/internal/agent/protocol"
 	"github.com/more-than-code/bot-agent/internal/agent/redact"
@@ -61,6 +62,7 @@ func (a *agent) helloPrograms() (*protocol.Programs, []string) {
 	p.HealthPolicy = true
 	p.ImageHealthcheckPolicy = true
 	p.AutoActionLines = true
+	p.RemovePrev = true
 	p.Secrets = true
 	p.Projects = []string{}
 	p.SharedNetworks = []protocol.SharedNetwork{}
@@ -87,6 +89,13 @@ func (a *agent) helloPrograms() (*protocol.Programs, []string) {
 	p.ConsolePolicy = a.policy.ConsoleManaged()
 	if p.ConsolePolicy {
 		p.ImagePatterns = append([]string{}, a.policy.Images...)
+	}
+	if a.policy.Valid {
+		// v1.34: read at every connect; a later change shows after the next.
+		p.PrivatePorts = &protocol.PrivatePorts{
+			Interface: a.policy.PrivateInterface,
+			Address:   privateaddr.Resolve(a.policy.PrivateInterface, a.opt.Interfaces),
+		}
 	}
 	if p.Enabled {
 		caps = append(caps, "programs")

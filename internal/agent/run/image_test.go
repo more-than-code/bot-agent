@@ -62,7 +62,7 @@ func TestImageSequences(t *testing.T) {
 		if !strings.Contains(string(seq.deployBody), imgDigest) || !strings.Contains(string(seq.deployBody), imgHash) {
 			t.Fatalf("deploy %s", seq.deployBody)
 		}
-		want := []string{images.VerbPull, images.VerbStatus, images.VerbDeploy}
+		want := []string{images.VerbPull, images.VerbStatus, images.VerbList, images.VerbDeploy}
 		for i := 0; i < 4; i++ {
 			want = append(want, images.VerbStatus)
 		}
@@ -81,7 +81,7 @@ func TestImageSequences(t *testing.T) {
 		if clock.sleeps() != 0 {
 			t.Fatalf("sleeps %d", clock.sleeps())
 		}
-		verbOrder(t, h, images.VerbPull, images.VerbStatus, images.VerbDeploy, images.VerbStatus, images.VerbLogs, images.VerbRollback, images.VerbStatus)
+		verbOrder(t, h, images.VerbPull, images.VerbStatus, images.VerbList, images.VerbDeploy, images.VerbStatus, images.VerbLogs, images.VerbRollback, images.VerbStatus)
 	})
 
 	t.Run("exited rolls back", func(t *testing.T) {
@@ -107,7 +107,7 @@ func TestImageSequences(t *testing.T) {
 		if dig(m) != imgDigest || clock.sleeps() != 0 {
 			t.Fatalf("%v sleeps %d", m, clock.sleeps())
 		}
-		verbOrder(t, h, images.VerbPull, images.VerbStatus, images.VerbDeploy, images.VerbStatus, images.VerbLogs, images.VerbRollback)
+		verbOrder(t, h, images.VerbPull, images.VerbStatus, images.VerbList, images.VerbDeploy, images.VerbStatus, images.VerbLogs, images.VerbRollback)
 	})
 
 	t.Run("pull unavailable", func(t *testing.T) {

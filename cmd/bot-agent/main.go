@@ -150,6 +150,8 @@ func printPolicyCheck(w io.Writer, path string) error {
 	fmt.Fprintf(w, "console_policy=%t\n", p.ConsoleManaged())
 	// v1.24: the container cgroup namespace mode, last.
 	fmt.Fprintf(w, "container_cgroupns=%s\n", p.CgroupnsMode())
+	// v1.34: the validated interface name, empty when private ports are off.
+	fmt.Fprintf(w, "private_interface=%s\n", p.PrivateInterface)
 	return nil
 }
 

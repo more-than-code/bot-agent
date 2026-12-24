@@ -50,6 +50,7 @@ func Scan(procRoot, passwdPath string) (Result, error) {
 		return Result{}, err
 	}
 	owners := mapInodes(procRoot)
+	mapByUser(listeners, owners, procRoot)
 	return build(listeners, owners, procRoot, readPasswd(passwdPath)), nil
 }
 
@@ -200,6 +201,113 @@ func mapInodes(procRoot string) map[uint64]int {
 		}
 	}
 	return out
+}
+
+// mapByUser gives a listener no readable fd matched to the systemd unit its
+// socket's user runs (agent-protocol v1.36). The agent cannot read another
+// user's /proc/<pid>/fd, but status and cgroup are readable by everyone, so a
+// user whose system units come down to one names the owner. It adds the unit's
+// lowest pid to owners. A listener it cannot settle stays unmapped.
+func mapByUser(listeners []listener, owners map[uint64]int, procRoot string) {
+	var units map[string]userUnits
+	for _, ln := range listeners {
+		// Root runs many units, so its listeners are never guessed.
+		if _, mapped := owners[ln.inode]; mapped || !ln.hasUID || ln.uid == "0" {
+			continue
+		}
+		if units == nil {
+			units = readUserUnits(procRoot)
+		}
+		if u, ok := units[ln.uid]; ok && !u.several && !ownUnit(u.unit) {
+			owners[ln.inode] = u.pid
+		}
+	}
+}
+
+// ownUnit reports a Deploybot program's unit. The helper reads those units'
+// sockets exactly (ApplyOwned) and replaces their rows, so a guessed port
+// would vanish with the row.
+func ownUnit(unit string) bool {
+	return strings.HasPrefix(unit, "deploybot-")
+}
+
+// userUnits is the system unit one uid's processes run in, with the lowest
+// pid seen there. several is set when it has more than one.
+type userUnits struct {
+	unit    string
+	pid     int
+	several bool
+}
+
+// readUserUnits reads every process's uid and cgroup. Processes outside a
+// system .service unit of the host (a login session, a user unit, a
+// container) are left out, and so is a unit that runs processes of more than
+// one uid: a user's cron job sits in cron.service next to root's daemon.
+func readUserUnits(procRoot string) map[string]userUnits {
+	type unitProcs struct {
+		uid    string
+		pid    int
+		shared bool
+	}
+	byUnit := map[string]unitProcs{}
+	out := map[string]userUnits{}
+	entries, err := os.ReadDir(procRoot)
+	if err != nil {
+		return out
+	}
+	for _, e := range entries {
+		pid, err := strconv.Atoi(e.Name())
+		if err != nil {
+			continue
+		}
+		unit, ok := hostUnit(readFile(filepath.Join(procRoot, e.Name(), "cgroup")))
+		if !ok {
+			continue
+		}
+		uid := collect.ParseStatus(readFile(filepath.Join(procRoot, e.Name(), "status"))).UID
+		if uid == "" {
+			continue
+		}
+		u, seen := byUnit[unit]
+		switch {
+		case !seen:
+			u = unitProcs{uid: uid, pid: pid}
+		case u.uid != uid:
+			u.shared = true
+		case pid < u.pid:
+			u.pid = pid
+		}
+		byUnit[unit] = u
+	}
+	for unit, u := range byUnit {
+		if u.shared {
+			continue
+		}
+		_, seen := out[u.uid]
+		out[u.uid] = userUnits{unit: unit, pid: u.pid, several: seen}
+	}
+	return out
+}
+
+// hostUnit returns the system unit a cgroup names when only slices are above
+// it. Anything else above it (a .scope, /docker/<id>, /lxc.payload.<name>,
+// another .service) means systemd running inside a container.
+func hostUnit(cgroup string) (string, bool) {
+	unit, scope, ok := ParseCgroup(cgroup)
+	if !ok || scope != "system" {
+		return "", false
+	}
+	path := cgroupPath(cgroup)
+	i := strings.LastIndex(path, "/"+unit)
+	if i < 0 {
+		return "", false
+	}
+	for _, seg := range strings.Split(path[:i], "/") {
+		if seg != "" && !strings.HasSuffix(seg, ".slice") {
+			return "", false
+		}
+	}
+	return unit, true
 }
 
 func socketInode(target string) (uint64, bool) {
@@ -423,27 +531,7 @@ var (
 // the scope. scope is "user" when the path contains user@<uid>.service.
 // ok is false when no unit other than user@<uid>.service is present.
 func ParseCgroup(text string) (unit, scope string, ok bool) {
-	var v2, fallback string
-	for _, line := range strings.Split(text, "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" {
-			continue
-		}
-		parts := strings.SplitN(line, ":", 3)
-		if len(parts) != 3 {
-			continue
-		}
-		if parts[0] == "0" && v2 == "" {
-			v2 = parts[2]
-		}
-		if fallback == "" {
-			fallback = parts[2]
-		}
-	}
-	path := v2
-	if path == "" {
-		path = fallback
-	}
+	path := cgroupPath(text)
 	if path == "" {
 		return "", "", false
 	}
@@ -464,6 +552,31 @@ func ParseCgroup(text string) (unit, scope string, ok bool) {
 		return seg, scope, true
 	}
 	return "", scope, false
+}
+
+// cgroupPath returns the v2 path of /proc/<pid>/cgroup, else the first one.
+func cgroupPath(text string) string {
+	var v2, fallback string
+	for _, line := range strings.Split(text, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		parts := strings.SplitN(line, ":", 3)
+		if len(parts) != 3 {
+			continue
+		}
+		if parts[0] == "0" && v2 == "" {
+			v2 = parts[2]
+		}
+		if fallback == "" {
+			fallback = parts[2]
+		}
+	}
+	if v2 == "" {
+		return fallback
+	}
+	return v2
 }
 
 func readComm(procRoot string, pid int) string {

@@ -11,6 +11,7 @@ import (
 
 	"github.com/more-than-code/bot-agent/internal/agent/agentupgrade"
 	"github.com/more-than-code/bot-agent/internal/agent/hostfiles"
+	"github.com/more-than-code/bot-agent/internal/agent/privateaddr"
 )
 
 var (
@@ -281,11 +282,22 @@ func checkHello(f Hello) error {
 		if err := checkHostFiles(f.Programs.HostFiles); err != nil {
 			return err
 		}
+		if p := f.Programs.PrivatePorts; p != nil && !validPrivatePorts(*p) {
+			return fmt.Errorf("private_ports")
+		}
 	}
 	if f.LastUpgrade != nil && !f.LastUpgrade.Valid() {
 		return fmt.Errorf("last_upgrade")
 	}
 	return checkDiscovered(f.Services)
+}
+
+// validPrivatePorts is the v1.34 shape: an address only with an interface.
+func validPrivatePorts(p PrivatePorts) bool {
+	if p.Interface == "" {
+		return p.Address == ""
+	}
+	return privateaddr.ValidInterface(p.Interface) && (p.Address == "" || privateaddr.ValidAddress(p.Address))
 }
 
 // checkHostFiles bounds the v1.18 list. A nil list is allowed so an older

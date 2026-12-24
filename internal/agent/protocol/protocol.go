@@ -15,7 +15,7 @@ import (
 
 const (
 	Version      = 1
-	AgentVersion = "0.2.24"
+	AgentVersion = "0.2.25"
 	MaxFrame     = 1 << 20
 	MaxSamples   = 5000
 	CmdlineMax   = 1024
@@ -154,6 +154,9 @@ type Programs struct {
 	// before api-v1 v1.68 refuses a programs object with this key, so the
 	// API is released first.
 	AutoActionLines bool `json:"auto_action_lines,omitempty"`
+	// RemovePrev is the v1.35 flag: this agent's container_remove also
+	// removes the entry's kept -prev container. This agent always sets it.
+	RemovePrev bool `json:"remove_prev,omitempty"`
 	// ConsolePolicy is the v1.22 opt-in: true only when the policy is valid
 	// and console_policy = true. Sent only when true, so an older API never
 	// sees it.
@@ -162,6 +165,19 @@ type Programs struct {
 	// ConsolePolicy is true: the host's root agreed to show it to org
 	// owners and admins. Otherwise image patterns are never sent.
 	ImagePatterns []string `json:"image_patterns,omitempty"`
+	// PrivatePorts is the v1.34 private network summary, sent whenever the
+	// policy is valid. Older agents omit it; the server reads that as no
+	// support for private ports.
+	PrivatePorts *PrivatePorts `json:"private_ports,omitempty"`
+}
+
+// PrivatePorts is hello.programs.private_ports (agent-protocol v1.34).
+// Interface is the policy's private_interface, "" when the key is off.
+// Address is that interface's private IPv4 address when the agent
+// connected, "" when it had none.
+type PrivatePorts struct {
+	Interface string `json:"interface"`
+	Address   string `json:"address"`
 }
 
 // HostFileHello is one hello.programs.host_files item (agent-protocol
@@ -370,12 +386,14 @@ const (
 	CauseDigest        = "digest"
 	CauseSharedNetwork = "shared_network"
 	CauseHostNetwork   = "host_network"
+	// CausePrivatePort is agent-protocol v1.34.
+	CausePrivatePort = "private_port"
 )
 
 // ValidRejectCause reports a task_reject cause the agent may send.
 func ValidRejectCause(s string) bool {
 	switch s {
-	case CauseImagesOff, CauseProject, CauseImage, CauseDigest, CauseSharedNetwork, CauseHostNetwork:
+	case CauseImagesOff, CauseProject, CauseImage, CauseDigest, CauseSharedNetwork, CauseHostNetwork, CausePrivatePort:
 		return true
 	}
 	return false

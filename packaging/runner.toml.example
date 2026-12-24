@@ -21,6 +21,13 @@ max_programs = 20
 # max_containers = 20
 # allow_public_ports = false
 
+# Private network ports (agent 0.2.25 and later; an older agent rejects this
+# key and turns programs and images off, so upgrade the agent first). Names
+# the interface of a private network this host is on, such as Tailscale's.
+# An entry's private port is then also published on that interface's one
+# private IPv4 address, for every project listed above. Left out: off.
+# private_interface = "tailscale0"
+
 # Shared networks (agent 0.2.9 and later; an older agent rejects these keys
 # and turns programs and images off, so upgrade the agent first). A shared
 # network lets the listed projects' containers reach each other by container
