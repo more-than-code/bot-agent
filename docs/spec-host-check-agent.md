@@ -1,6 +1,6 @@
 # Spec: host check, the agent and helper side (agent-protocol v1.37 and v1.38)
 
-Rev 3, 2026-12-24 (section 1: how a published container port is recognised, after the measurement in 1a; approved by Joe on 2026-12-24, "Approve the correction", decision card). DD owbr (`DEF-20261224-host-check-report-what-looks-unused-or-o-owbr`). Tier 3: the agent protocol, the root helper and `runner.toml`. **Status: approved by Joe on 2026-12-24 ("Approve as written", decision card), with the recommendations of the console spec, section 8.** Each step is built in its own pull requests.
+Rev 4, 2026-12-24 (section 2: which images are named as final, freed bytes, images with several names, after the measurement in 2a; approved by Joe on 2026-12-24, "Warn whenever Docker isn't sure", decision card. Rev 3, section 1: how a published container port is recognised, after the measurement in 1a; approved by Joe on 2026-12-24, "Approve the correction", decision card). DD owbr (`DEF-20261224-host-check-report-what-looks-unused-or-o-owbr`). Tier 3: the agent protocol, the root helper and `runner.toml`. **Status: approved by Joe on 2026-12-24 ("Approve as written", decision card), with the recommendations of the console spec, section 8.** Each step is built in its own pull requests.
 
 Pairs with bot-control-plane `docs/spec-host-check.md`, which holds the goal, the console, the API and the decisions. That spec's step 1 needs nothing from the agent. This spec is its step 2 (v1.37) and step 3 (v1.38), each its own pull request and agent release.
 
@@ -70,14 +70,14 @@ The helper gains two verbs and `runner.toml` one switch. Containers get no new v
 ### `runner.toml`
 
 ```toml
-# Image cleanup (agent 0.2.x and later; an older agent rejects this key and
+# Image cleanup (agent 0.2.26 and later; an older agent rejects this key and
 # turns programs and images off, so upgrade the agent first). Lets the host's
 # org owners and admins delete, from the console's Check tab, images that no
 # container uses. Docker refuses an image a container still points at.
 # image_cleanup = true
 ```
 
-Off when left out. Needs `images` on. The installer never writes it. The console's Policy tab cannot change it (it joins `run_as`, `dirs`, `agent_upgrade` and the other keys that stay root's). `hello.programs` gains `image_cleanup` (true only when the key is true and images are on).
+Off when left out. Needs `images` on. The installer never writes it. The console's Policy tab cannot change it (it joins `run_as`, `dirs`, `agent_upgrade` and the other keys that stay root's). `hello.programs` gains `image_cleanup` (true only when the key is true and images are on; always sent, so `false` means the switch is off and no key means an older agent).
 
 ### Task `unused_image_list` (helper verb of the same name)
 
@@ -87,16 +87,21 @@ Read-only, so it runs during an agent upgrade, like `docker_df`. Spec exactly `{
 {"images": [{"id": "sha256:…64 hex…", "refs": ["nginx:alpine"], "size": 63006419, "created": "…", "pullable": true}], "more": false}
 ```
 
-At most 200, largest first; `more` is true when there were more. `refs` holds at most 5 names of at most 200 characters; an image with no name has an empty list. `pullable` is false when the Engine lists no registry digest for the image (it was built or loaded on the host and cannot be pulled again); the digest itself is not returned. Labels, layers, digests of other kinds and paths are never decoded.
+At most 200, largest first; `more` is true when there were more. `refs` holds at most 5 names of at most 200 characters; an image with no name has an empty list. `size` and `created` are null when the Engine does not know them. `pullable` is true only when the Engine shows that the image came from a registry, and any doubt is false (section 2a):
+
+- **Older image store:** the image has a registry digest. An image that was built or loaded on the host has none.
+- **Containerd image store**, recognised by a digest equal to the image's id: every image has a digest there, so it proves nothing. The image is `pullable` only when the daemon itself recorded a pull (`Identity.Pull` of `GET /images/<id>/json`, read in the daemon's own API version). A daemon without that record gives `false`.
+
+The digest itself is not returned. Labels, layers, digests of other kinds and paths are never decoded.
 
 ### Task `unused_image_remove` (helper verb of the same name)
 
-A mutating verb: serialised with the others and refused during an agent upgrade.
+A mutating verb: it holds the lock a deploy holds while it creates its container, for each image, and is refused during an agent upgrade.
 
 - Request: `{"ids": ["sha256:<64 hex>", …]}`, 1 to 50 ids, no other key. Any other shape, a duplicate id or an id that does not match `^sha256:[a-f0-9]{64}$` is `bad_spec` and nothing is removed.
 - Gate, re-read from `runner.toml` per call: `image_cleanup` true and `images` on; else `policy_denied` with the cause `image_cleanup_off` (v1.33).
-- For each id, in order: the helper lists the containers created from that image id; if there is any, the result is `in_use` and no delete is sent. Otherwise it sends the Engine `DELETE /images/<id>` with `force=false`. If the Engine refuses because a container appeared in between, the result is `in_use`; any other refusal by the Engine (such as an image with names in several repositories, which needs force) is `refused`; not found is `missing`; any other error is `failed`. A removed image answers `removed` with the bytes the Engine reports freed, or null.
-- Answer: `{"results": [{"id": "…", "result": "removed|in_use|refused|missing|failed", "freed": 242360546}]}`. The Engine's text goes no further than the helper journal.
+- For each id, in order: the helper lists the containers created from that image id; if there is any, the result is `in_use` and no delete is sent. Otherwise it sends the Engine `DELETE /images/<id>` with `force=false`. If the Engine refuses because a container appeared in between, the result is `in_use`; any other refusal by the Engine (such as an image with two or more names, in one repository or several, which needs force) is `refused`; not found is `missing`; any other error is `failed`. A removed image answers `removed`. The Engine does not report the bytes a delete freed, so neither does the answer. Images not reached within 40 s answer `failed` and are left alone.
+- Answer: `{"results": [{"id": "…", "result": "removed|in_use|refused|missing|failed"}]}`. The Engine's text goes no further than the helper journal.
 - The helper logs one line per call: the count asked and the count removed. No image name is treated as a secret, and none is needed in the log.
 
 ### Helper checklist (skill `bot-agent-root-helper`)
@@ -109,6 +114,22 @@ A mutating verb: serialised with the others and refused during an agent upgrade.
 6. **Secrets.** None involved. Image names are returned to org owners and admins only, as `docker_usage` already does.
 7. **Failure.** Each image is its own step. A call that stops half way leaves some images removed and the rest untouched; a retry with the same ids answers `missing` for the removed ones.
 8. **Protocol.** v1.37 and v1.38, the next free numbers after v1.35 (bot-agent PR 70) and v1.36 (PR 71) on 2026-12-24.
+
+## 2a. Measured before the build (2026-12-24)
+
+Docker Engine 29.10.2 (API 1.57) on a cloud machine, not on a real host, once with each image store.
+
+| | Older store (`overlay2`) | Containerd store (`overlayfs`) |
+|---|---|---|
+| A pulled image | registry digest, not equal to its id | digest equal to its id; `Identity.Pull` at API 1.57, nothing at 1.47 |
+| An image built or loaded on the host | no digest | **a digest too**, equal to its id; no `Identity.Pull` |
+| `ImageID` in the container list | the image's id | the image's id |
+| Delete by id: a stopped container uses it | 409, also after its name moved to another image | the same |
+| Delete by id: two names, one repository or two | 409 | 409 |
+| Delete by id: a second time | 404 | 404 |
+| What a delete answers | what was untagged and deleted, no sizes | the same |
+
+Rev 3 took any registry digest as proof. In the containerd store that would have shown an image built on the host as one that can be pulled again, so the confirmation would not have named it as final. The finished helper was then run against both stores with the images above and gave the results this section describes.
 
 ## 3. Decision
 
@@ -138,7 +159,7 @@ Step 3:
 6. An id with an upper-case letter, a tag, a slash, 63 or 65 hex digits, a duplicate, 0 or 51 ids, or an extra key: `bad_spec`, no Engine request.
 7. An image a stopped container was created from: `in_use`, no delete request.
 8. An unused image: one `DELETE` with `force=false`, result `removed`. The Engine's several-names refusal answers `refused`.
-9. `unused_image_list` leaves out every image behind a container and caps at 200 with `more`, and marks an image with no registry digest `pullable: false`.
+9. `unused_image_list` leaves out every image behind a container and caps at 200 with `more`. `pullable` is false for an image with no registry digest, and for one in the containerd store without the daemon's pull record.
 10. `unused_image_remove` is refused during an agent upgrade; `unused_image_list` is not.
 
 Gates: `gofmt`, `go build ./...`, `go vet ./...`, `go test -count=1 ./...` as a non-root user, `go test -race` on the changed packages and `./internal/agent/run/...`, and for step 3 the linux amd64 and arm64 builds of `./cmd/...`. Each pull request adds its contract section to `docs/contracts/agent-protocol-v1.md` and the design note to `docs/design.md`; step 3 also updates `packaging/runner.toml.example` and `docs/install.md`.

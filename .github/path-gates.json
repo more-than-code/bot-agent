@@ -46,7 +46,8 @@
         "internal/agent/privateaddr/**",
         "internal/agent/programs/**",
         "internal/agent/protocol/**",
-        "internal/agent/redact/**"
+        "internal/agent/redact/**",
+        "internal/agent/unusedimages/**"
       ],
       "except": ["cmd/bot-agent/**", "cmd/render-telegraf/**"],
       "skip": []

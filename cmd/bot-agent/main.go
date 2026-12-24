@@ -152,6 +152,8 @@ func printPolicyCheck(w io.Writer, path string) error {
 	fmt.Fprintf(w, "container_cgroupns=%s\n", p.CgroupnsMode())
 	// v1.34: the validated interface name, empty when private ports are off.
 	fmt.Fprintf(w, "private_interface=%s\n", p.PrivateInterface)
+	// v1.38: whether the console may delete images no container uses.
+	fmt.Fprintf(w, "image_cleanup=%t\n", p.ImageCleanupEnabled())
 	return nil
 }
 

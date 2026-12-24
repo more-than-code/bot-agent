@@ -19,6 +19,7 @@ import (
 	"github.com/more-than-code/bot-agent/internal/agent/probe"
 	"github.com/more-than-code/bot-agent/internal/agent/programs"
 	"github.com/more-than-code/bot-agent/internal/agent/protocol"
+	"github.com/more-than-code/bot-agent/internal/agent/unusedimages"
 )
 
 // ProbeSpec is a validated probe_health spec.
@@ -117,6 +118,24 @@ func Decide(task protocol.Task, hostID string, now time.Time, services []protoco
 	// task_result (docker_usage_disabled), not a reject.
 	if task.Kind == dockerusage.Kind {
 		if task.Service != nil || !dockerusage.ParseSpec(task.Spec) {
+			return "bad_spec", ProbeSpec{}
+		}
+		return "", ProbeSpec{}
+	}
+	// v1.38: the list's images-or-edge gate is answered as a task_result,
+	// like docker_usage. A remove is refused when this agent's hello had
+	// image_cleanup false; the helper checks the policy and the ids again.
+	if task.Kind == unusedimages.List {
+		if task.Service != nil || !unusedimages.ParseList(task.Spec) {
+			return "bad_spec", ProbeSpec{}
+		}
+		return "", ProbeSpec{}
+	}
+	if task.Kind == unusedimages.Remove {
+		if !gate.Policy.ImageCleanupEnabled() {
+			return "policy_denied", ProbeSpec{}
+		}
+		if _, ok := unusedimages.ParseRemove(task.Spec); !ok || task.Service != nil {
 			return "bad_spec", ProbeSpec{}
 		}
 		return "", ProbeSpec{}

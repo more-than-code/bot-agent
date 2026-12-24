@@ -67,7 +67,7 @@ func TestPolicyCheckHostEnv(t *testing.T) {
 		"host_env_file deploybot/api keys=2 sha256=" + apiSum[:12] + " image=ghcr.io/more-than-code/deploybot-server command=1 healthcheck=3\n" +
 		"host_env_file deploybot/mcp keys=1 sha256=" + mcpSum[:12] + " image=ghcr.io/more-than-code/* command=image healthcheck=image\n" +
 		"console_policy=false\n" +
-		"container_cgroupns=private\nprivate_interface=\n"
+		"container_cgroupns=private\nprivate_interface=\nimage_cleanup=false\n"
 	if !strings.HasSuffix(out, want) {
 		t.Fatalf("got %q", out)
 	}

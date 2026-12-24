@@ -19,3 +19,4 @@ host_network_projects=none
 console_policy=false
 container_cgroupns=private
 private_interface=
+image_cleanup=false

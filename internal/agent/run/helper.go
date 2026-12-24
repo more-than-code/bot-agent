@@ -11,6 +11,7 @@ import (
 
 	"github.com/more-than-code/bot-agent/internal/agent/images"
 	"github.com/more-than-code/bot-agent/internal/agent/programs"
+	"github.com/more-than-code/bot-agent/internal/agent/unusedimages"
 )
 
 const (
@@ -123,7 +124,7 @@ func marshalFrame(verb string, body []byte) ([]byte, error) {
 }
 
 func stdoutLimit(verb string) int {
-	if verb == images.VerbList {
+	if verb == images.VerbList || verb == unusedimages.List {
 		return programs.MaxListOut
 	}
 	return programs.MaxHelperOut
