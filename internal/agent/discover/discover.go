@@ -554,9 +554,11 @@ func ParseCgroup(text string) (unit, scope string, ok bool) {
 	return "", scope, false
 }
 
-// cgroupPath returns the v2 path of /proc/<pid>/cgroup, else the first one.
+// cgroupPath returns the path systemd put the process in: the v2 path, else
+// (cgroup v1, where the v2 line is missing or "/") the name=systemd one, else
+// the first one.
 func cgroupPath(text string) string {
-	var v2, fallback string
+	var v2, v1, fallback string
 	for _, line := range strings.Split(text, "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" {
@@ -569,14 +571,22 @@ func cgroupPath(text string) string {
 		if parts[0] == "0" && v2 == "" {
 			v2 = parts[2]
 		}
+		if parts[1] == "name=systemd" && v1 == "" {
+			v1 = parts[2]
+		}
 		if fallback == "" {
 			fallback = parts[2]
 		}
 	}
-	if v2 == "" {
-		return fallback
+	switch {
+	case v2 != "" && v2 != "/":
+		return v2
+	case v1 != "":
+		return v1
+	case v2 != "":
+		return v2
 	}
-	return v2
+	return fallback
 }
 
 func readComm(procRoot string, pid int) string {

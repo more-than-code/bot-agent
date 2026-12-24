@@ -233,6 +233,16 @@ func TestParseCgroup(t *testing.T) {
 	}
 }
 
+// A mixed host can add an empty v2 line to the v1 ones.
+func TestParseCgroupV1(t *testing.T) {
+	for _, text := range []string{pgCgroupV1, pgCgroupV1 + "0::/\n"} {
+		unit, scope, ok := ParseCgroup(text)
+		if !ok || unit != "postgresql@18-main.service" || scope != "system" {
+			t.Fatalf("%q %q %v from %q", unit, scope, ok, text)
+		}
+	}
+}
+
 func mustSvc(t *testing.T, res Result, name string) protocol.Discovered {
 	t.Helper()
 	for _, s := range res.Services {

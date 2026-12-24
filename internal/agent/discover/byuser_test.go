@@ -17,6 +17,12 @@ import (
 const (
 	pgCgroup      = "0::/system.slice/system-postgresql.slice/postgresql@18-main.service\n"
 	sessionCgroup = "0::/user.slice/user-113.slice/session-4.scope\n"
+	// As read on an OpenVZ host: no v2 line, and only systemd's own hierarchy
+	// names the unit.
+	pgCgroupV1 = "17:freezer:/\n14:net_prio,net_cls:/\n13:devices:/system.slice/system-postgresql.slice\n" +
+		"12:cpuset:/\n11:perf_event:/\n8:hugetlb:/\n7:cpuacct,cpu:/system.slice/system-postgresql.slice\n" +
+		"5:name=systemd:/system.slice/system-postgresql.slice/postgresql@18-main.service\n" +
+		"3:pids:/system.slice/system-postgresql.slice\n2:memory:/system.slice/system-postgresql.slice\n1:blkio:/\n"
 )
 
 type fakeSocket struct {
@@ -123,6 +129,18 @@ func TestByUserOneUnit(t *testing.T) {
 	res := scanFake(t, []fakeSocket{{5432, "113"}}, postgresProcs())
 	wantPostgres(t, res, 5432)
 	if got := res.ServiceFor(1201, pgCgroup); got != "postgresql-18-main" {
+		t.Fatalf("ServiceFor %q", got)
+	}
+}
+
+func TestByUserCgroupV1(t *testing.T) {
+	procs := postgresProcs()
+	for i := range procs {
+		procs[i].cgroup = pgCgroupV1
+	}
+	res := scanFake(t, []fakeSocket{{5432, "113"}}, procs)
+	wantPostgres(t, res, 5432)
+	if got := res.ServiceFor(1201, pgCgroupV1); got != "postgresql-18-main" {
 		t.Fatalf("ServiceFor %q", got)
 	}
 }
