@@ -1505,12 +1505,10 @@ func TestMaxContainersAndRemove(t *testing.T) {
 	assertCalls(t, e.fake, []string{
 		"GET /_ping?",
 		"GET /v1.47/containers/json?all=1",
+		"DELETE /v1.47/containers/" + kept + "?v=1",
 		"POST /v1.47/containers/" + id + "/stop?t=30",
 		"DELETE /v1.47/containers/" + id + "?v=1",
 	})
-	if _, ok := e.fake.byID[kept]; !ok {
-		t.Fatal("prev removed")
-	}
 	raw = e.call(images.VerbRemove, mustJSON(t, images.EntryRequest{Project: "mohiguide", Entry: "web"}))
 	if json.Unmarshal(raw, &act) != nil || act.Status.State != "missing" {
 		t.Fatal(string(raw))

@@ -786,17 +786,21 @@ func nameOf(rows []listed, id string) string {
 	return ""
 }
 
+// doRemove clears the entry off the host: the kept -prev container, then the
+// current one, each with its file slot (agent-protocol v1.35). -prev goes
+// first, so a failure there leaves the current container as it was, and a
+// retry finishes a removal that stopped half way.
 func doRemove(ctx context.Context, in []byte, pol policy.Policy, sys Sys) []byte {
 	req, code := decodeEntry(in, pol)
 	if code != "" {
 		return imgErr(sys, code)
 	}
 	return withEntry(ctx, sys, req.Project, req.Entry, func(eng engine, host string) []byte {
-		_, cur, _, code := loadPairClearing(ctx, sys, eng, req.Project, req.Entry, host)
+		_, cur, prev, code := loadPairClearing(ctx, sys, eng, req.Project, req.Entry, host)
 		if code != "" {
 			return imgErr(sys, code)
 		}
-		curName, _, _, ok := slotNames(req.Project, req.Entry)
+		curName, prevName, _, ok := slotNames(req.Project, req.Entry)
 		if !ok {
 			return imgErr(sys, programs.ReasonBadSpec)
 		}
@@ -806,24 +810,21 @@ func doRemove(ctx context.Context, in []byte, pol policy.Policy, sys Sys) []byte
 		}
 		defer closeStore(st)
 		if st != nil {
-			if err := st.preflight(curName); err != nil {
+			if err := st.preflight(curName, prevName); err != nil {
 				return imgErr(sys, storeCode(err))
 			}
 		}
-		if !cur.found {
+		for _, c := range []struct {
+			sl   slot
+			name string
+		}{{prev, prevName}, {cur, curName}} {
+			if err := stopRemove(ctx, eng, c.sl); err != nil {
+				return imgErr(sys, engReason(err))
+			}
 			if st != nil {
-				if err := st.removeIfSafe(curName); err != nil {
+				if err := st.removeIfSafe(c.name); err != nil {
 					return imgErr(sys, storeCode(err))
 				}
-			}
-			return encodeAction(missingStatus())
-		}
-		if err := stopRemove(ctx, eng, cur); err != nil {
-			return imgErr(sys, engReason(err))
-		}
-		if st != nil {
-			if err := st.removeIfSafe(curName); err != nil {
-				return imgErr(sys, storeCode(err))
 			}
 		}
 		return encodeAction(missingStatus())

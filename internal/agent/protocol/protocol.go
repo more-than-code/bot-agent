@@ -154,6 +154,9 @@ type Programs struct {
 	// before api-v1 v1.68 refuses a programs object with this key, so the
 	// API is released first.
 	AutoActionLines bool `json:"auto_action_lines,omitempty"`
+	// RemovePrev is the v1.35 flag: this agent's container_remove also
+	// removes the entry's kept -prev container. This agent always sets it.
+	RemovePrev bool `json:"remove_prev,omitempty"`
 	// ConsolePolicy is the v1.22 opt-in: true only when the policy is valid
 	// and console_policy = true. Sent only when true, so an older API never
 	// sees it.
