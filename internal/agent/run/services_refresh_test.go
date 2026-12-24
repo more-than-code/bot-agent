@@ -145,7 +145,7 @@ type refreshRun struct {
 
 // startRefresh enrolls one session. beat <= 0 keeps the 120s heartbeat.
 // hook, when set, runs at the start of each client Send.
-func startRefresh(t *testing.T, discover, refresh time.Duration, beat int, hook func(*fakeClock, any) error) *refreshRun {
+func startRefresh(t *testing.T, discover time.Duration, beat int, hook func(*fakeClock, any) error) *refreshRun {
 	t.Helper()
 	clearAgentEnv(t)
 	srv := fakeserver.Start(t)
@@ -181,16 +181,15 @@ func startRefresh(t *testing.T, discover, refresh time.Duration, beat int, hook 
 	go func() {
 		errCh <- Run(ctx, Options{
 			EnvFile: envPath, ProcRoot: proc, SysRoot: sys, Passwd: passwd,
-			StatFS:               statFS(1000, 1000),
-			EUID:                 func() int { return 1000 },
-			Now:                  r.clk.Now,
-			After:                r.clk.After,
-			OnSend:               onSend,
-			DiscoverEvery:        discover,
-			ServicesRefreshEvery: refresh,
-			Pace:                 pace,
-			Sleep:                func(context.Context, time.Duration) error { return nil },
-			Log:                  stdLog(&r.log),
+			StatFS:        statFS(1000, 1000),
+			EUID:          func() int { return 1000 },
+			Now:           r.clk.Now,
+			After:         r.clk.After,
+			OnSend:        onSend,
+			DiscoverEvery: discover,
+			Pace:          pace,
+			Sleep:         func(context.Context, time.Duration) error { return nil },
+			Log:           stdLog(&r.log),
 		})
 	}()
 	return r
@@ -344,154 +343,51 @@ func (r *refreshRun) done(t *testing.T) {
 	}
 }
 
-func TestUnchangedServicesResentEvery300s(t *testing.T) {
-	for _, every := range []time.Duration{300 * time.Second, 0, -time.Second} {
-		t.Run(every.String(), func(t *testing.T) {
-			r := startRefresh(t, 60*time.Second, every, 0, nil)
-			defer stopRun(t, r.cancel, r.errCh)
-			assertUnchangedCadence(t, r)
-			r.done(t)
-		})
-	}
-}
+// TestServicesSentEveryPass checks that each discovery pass sends a frame with
+// its listener activity (v1.37), and that only a changed set applies the
+// health checks again.
+func TestServicesSentEveryPass(t *testing.T) {
+	r := startRefresh(t, 60*time.Second, 0, nil)
+	defer stopRun(t, r.cancel, r.errCh)
 
-func assertUnchangedCadence(t *testing.T, r *refreshRun) {
-	t.Helper()
-	// Hello carried the services, so the first discovery ticks must not.
+	// Hello carried the services; the first frame is the first tick's.
 	r.until(t, 60*time.Second)
 	r.wantServices(t, 0)
 	if r.drops() != 1 {
 		t.Fatalf("hello filter logs=%d log %s", r.drops(), redactLog(&r.log, r.token, r.srv.Credential))
 	}
-	for _, sec := range []time.Duration{60 * time.Second, 120 * time.Second, 180 * time.Second, 240 * time.Second} {
-		r.fire(t, sec)
-		r.wantServices(t, 0)
-		if r.drops() != 1 {
-			t.Fatalf("refilter at %s", sec)
+	before := r.log.String()
+	for i := 1; i <= 3; i++ {
+		r.fire(t, time.Duration(i)*60*time.Second)
+		r.wantServices(t, i)
+	}
+	if r.log.String() != before {
+		t.Fatalf("an unchanged pass logged %s", redactLog(&r.log, r.token, r.srv.Credential))
+	}
+	for _, set := range r.serviceSets(t) {
+		if canonical(set) != canonical(r.helloServices(t)) {
+			t.Fatal("unchanged set differs from hello")
 		}
 	}
-	// 299s is between the 240s and 300s ticks.
-	r.clk.advanceTo(r.at(299 * time.Second))
-	r.wantServices(t, 0)
 
-	before := r.log.String()
-	r.fire(t, 300*time.Second)
-	r.wantServices(t, 1)
-	if r.drops() != 1 {
-		t.Fatal("refilter ran on the 300s refresh")
-	}
-	if r.log.String() != before {
-		t.Fatalf("refresh logged %s", redactLog(&r.log, r.token, r.srv.Credential))
-	}
-	if canonical(r.serviceSets(t)[0]) != canonical(r.helloServices(t)) {
-		t.Fatal("refresh payload differs from hello")
-	}
-
-	for _, sec := range []time.Duration{360 * time.Second, 420 * time.Second, 480 * time.Second, 540 * time.Second} {
-		r.fire(t, sec)
-		r.wantServices(t, 1)
-	}
-	before = r.log.String()
-	r.fire(t, 600*time.Second)
-	r.wantServices(t, 2)
-	if r.drops() != 1 {
-		t.Fatal("refilter ran on the second refresh")
-	}
-	if r.log.String() != before {
-		t.Fatal("second refresh logged")
-	}
-	sets := r.serviceSets(t)
-	hello := canonical(r.helloServices(t))
-	if len(sets) != 2 || canonical(sets[0]) != hello || canonical(sets[1]) != hello {
-		t.Fatal("refreshes are not the hello set")
-	}
-}
-
-func TestServicesNotRefreshedAt299s(t *testing.T) {
-	r := startRefresh(t, 299*time.Second, 300*time.Second, 0, nil)
-	defer stopRun(t, r.cancel, r.errCh)
-
-	// First wait is the 120s ping. Jumping to 299 runs discovery then.
-	r.until(t, 120*time.Second)
-	r.clk.advanceTo(r.at(299 * time.Second))
-	r.until(t, 419*time.Second)
-	r.wantServices(t, 0)
-	if r.drops() != 1 {
-		t.Fatal("refilter at 299s")
-	}
-
-	before := r.log.String()
-	r.clk.advanceTo(r.at(598 * time.Second))
-	r.until(t, 718*time.Second)
-	r.wantServices(t, 1)
-	if r.drops() != 1 {
-		t.Fatal("refilter on the refresh after 299s")
-	}
-	if r.log.String() != before {
-		t.Fatal("refresh logged")
-	}
-
-	// 897s is 299s after the refresh at 598s: still inside the window.
-	r.clk.advanceTo(r.at(897 * time.Second))
-	r.until(t, 1017*time.Second)
-	r.wantServices(t, 1)
-
-	r.clk.advanceTo(r.at(1196 * time.Second))
-	r.until(t, 1316*time.Second)
-	r.wantServices(t, 2)
-	sets := r.serviceSets(t)
-	hello := canonical(r.helloServices(t))
-	if len(sets) != 2 || canonical(sets[0]) != hello || canonical(sets[1]) != hello {
-		t.Fatal("boundary refreshes differ from hello")
-	}
-	r.done(t)
-}
-
-func TestServicesChangeResetsRefreshAndRefilter(t *testing.T) {
-	r := startRefresh(t, 60*time.Second, 300*time.Second, 0, nil)
-	defer stopRun(t, r.cancel, r.errCh)
-
-	r.fire(t, 60*time.Second)
-	r.wantServices(t, 0)
-	if r.drops() != 1 {
-		t.Fatalf("drops %d before the change", r.drops())
-	}
 	addExtraListener(t, r.proc)
-	r.fire(t, 120*time.Second)
-	r.wantServices(t, 1)
+	r.fire(t, 240*time.Second)
+	r.wantServices(t, 4)
 	if r.drops() != 2 {
 		t.Fatalf("drops %d after the change; refilter did not run", r.drops())
 	}
 	if !servicesContain(r, "extra") {
 		t.Fatal("change frame has no extra")
 	}
-
-	for _, sec := range []time.Duration{180 * time.Second, 240 * time.Second, 300 * time.Second, 360 * time.Second} {
-		r.fire(t, sec)
-		r.wantServices(t, 1)
-		if r.drops() != 2 {
-			t.Fatalf("refilter at %s", sec)
-		}
-	}
-	// 419s is 299s after the change at 120s, and not yet the 420s tick.
-	r.clk.advanceTo(r.at(419 * time.Second))
-	r.wantServices(t, 1)
-
-	before := r.log.String()
-	r.fire(t, 420*time.Second)
-	r.wantServices(t, 2)
+	r.fire(t, 300*time.Second)
+	r.wantServices(t, 5)
 	if r.drops() != 2 {
-		t.Fatal("refilter ran on the refresh after the change")
+		t.Fatal("refilter ran on an unchanged pass")
 	}
-	if r.log.String() != before {
-		t.Fatal("refresh after the change logged")
-	}
-	sets := r.serviceSets(t)
-	if len(sets) != 2 || canonical(sets[0]) != canonical(sets[1]) {
-		t.Fatal("refresh payload differs from the changed set")
-	}
-	if !servicesContain(r, "extra") {
-		t.Fatal("refresh dropped extra")
+	for _, f := range r.srv.Frames() {
+		if f.Type == "services" && !strings.Contains(string(f.Raw), `"listener_activity":[{"port":`) {
+			t.Fatalf("no activity in %s", f.Raw)
+		}
 	}
 	r.done(t)
 }
@@ -505,16 +401,12 @@ func servicesContain(r *refreshRun, name string) bool {
 	return false
 }
 
-// TestServicesRefreshStaysOnTickGrid advances the fake clock a few milliseconds
-// inside every Send. The 300s refresh and the next one at 600s stay on the
-// discovery grid measured from the loop's start time.
-//
-// Heartbeat is 80s so those two ticks are not also pings. A 120s ping lands on
-// the 600s tick and would advance the clock by the same amount a late
-// lastServicesSent stamp had added, hiding the slip.
-func TestServicesRefreshStaysOnTickGrid(t *testing.T) {
+// TestServicesStayOnTickGrid advances the fake clock a few milliseconds inside
+// every Send. The frames stay on the discovery grid measured from the loop's
+// start time.
+func TestServicesStayOnTickGrid(t *testing.T) {
 	const skew = 5 * time.Millisecond
-	r := startRefresh(t, 60*time.Second, 300*time.Second, 80, func(clk *fakeClock, _ any) error {
+	r := startRefresh(t, 60*time.Second, 80, func(clk *fakeClock, _ any) error {
 		clk.advanceBy(skew)
 		return nil
 	})
@@ -527,8 +419,7 @@ func TestServicesRefreshStaysOnTickGrid(t *testing.T) {
 	}
 
 	want := 0
-	saw300, saw600 := false, false
-	for step := 0; step < 40 && !saw600; step++ {
+	for step := 0; step < 40 && want < 10; step++ {
 		if tick.Sub(origin)%time.Second != 0 {
 			t.Fatalf("deadline %s is off the loop grid", tick.Sub(origin))
 		}
@@ -539,23 +430,18 @@ func TestServicesRefreshStaysOnTickGrid(t *testing.T) {
 			t.Fatalf("next deadline %s drifted", following.Sub(origin))
 		}
 		if elapsed%r.discover == 0 {
-			k := elapsed / r.discover
-			if k == 5 || k == 10 {
-				want++
-			}
+			want++
 			r.wantServices(t, want)
-			saw300 = saw300 || k == 5
-			saw600 = k == 10
 		} else if got := r.services(); got != want {
 			t.Fatalf("services=%d at %s, off the discovery tick", got, elapsed)
 		}
 		tick = following
 	}
-	if !saw300 || !saw600 {
-		t.Fatalf("refresh ticks 300s=%v 600s=%v services=%d", saw300, saw600, r.services())
+	if want != 10 {
+		t.Fatalf("passes %d", want)
 	}
 	if r.drops() != 1 {
-		t.Fatalf("drops %d; refresh refiltered", r.drops())
+		t.Fatalf("drops %d; an unchanged pass refiltered", r.drops())
 	}
 	r.done(t)
 }
@@ -570,12 +456,11 @@ func TestFailedServicesSendPreservesState(t *testing.T) {
 		start := time.Date(2026, 10, 14, 0, 0, 0, 0, time.UTC)
 		a := &agent{
 			opt: Options{
-				ProcRoot:             proc,
-				Passwd:               passwd,
-				Log:                  stdLog(&buf),
-				Now:                  func() time.Time { return start },
-				DiscoverEvery:        60 * time.Second,
-				ServicesRefreshEvery: 300 * time.Second,
+				ProcRoot:      proc,
+				Passwd:        passwd,
+				Log:           stdLog(&buf),
+				Now:           func() time.Time { return start },
+				DiscoverEvery: 60 * time.Second,
 			},
 		}
 		disc, complete := a.discover(context.Background())
@@ -584,19 +469,15 @@ func TestFailedServicesSendPreservesState(t *testing.T) {
 		}
 		before := canonical(disc.Services)
 		a.lastCanon = before
-		a.lastServicesSent = start
 		addExtraListener(t, proc)
 		sendErr := errors.New("send failed")
 		w := &writer{onSend: func(any) error { return sendErr }}
-		err := a.maybeServices(context.Background(), w, start.Add(60*time.Second))
+		err := a.sendServices(context.Background(), w)
 		if !errors.Is(err, sendErr) {
 			t.Fatalf("err %v", err)
 		}
 		if a.lastCanon != before {
 			t.Fatal("lastCanon changed on a failed send")
-		}
-		if !a.lastServicesSent.Equal(start) {
-			t.Fatalf("lastServicesSent %s", a.lastServicesSent.Sub(start))
 		}
 		if a.healthCancel != nil {
 			t.Fatal("refilter ran on a failed send")
@@ -609,7 +490,7 @@ func TestFailedServicesSendPreservesState(t *testing.T) {
 
 	t.Run("reconnect", func(t *testing.T) {
 		var once atomic.Bool
-		r := startRefresh(t, 60*time.Second, 300*time.Second, 0, func(_ *fakeClock, v any) error {
+		r := startRefresh(t, 60*time.Second, 0, func(_ *fakeClock, v any) error {
 			if _, ok := v.(protocol.Services); ok && once.CompareAndSwap(false, true) {
 				return errors.New("send failed")
 			}

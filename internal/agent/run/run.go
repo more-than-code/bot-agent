@@ -33,7 +33,7 @@ type Pace struct {
 }
 
 // Options configures a daemon. Zero values use the production defaults.
-// DiscoverEvery, ServicesRefreshEvery, Pace, OnTaskStart, Sleep, EUID, Now,
+// DiscoverEvery, Pace, OnTaskStart, Sleep, EUID, Now,
 // After, OnSend, and the roots exist so tests can run without root, without
 // /proc, and without waiting out the contract clamps. They are not
 // environment variables. After, when set, replaces the session loop's wall
@@ -41,21 +41,20 @@ type Pace struct {
 // leaves the wait without its firing; nil uses time.NewTimer. OnSend, when set, runs at the start of each
 // client Send; nil is production.
 type Options struct {
-	EnvFile              string
-	ProcRoot             string
-	SysRoot              string
-	Passwd               string
-	StatFS               collect.StatFS
-	EUID                 func() int
-	Now                  func() time.Time
-	After                func(time.Duration) (<-chan time.Time, func())
-	OnSend               func(any) error
-	Sleep                func(context.Context, time.Duration) error
-	DiscoverEvery        time.Duration
-	ServicesRefreshEvery time.Duration
-	Pace                 *Pace
-	OnTaskStart          func()
-	Log                  *log.Logger
+	EnvFile       string
+	ProcRoot      string
+	SysRoot       string
+	Passwd        string
+	StatFS        collect.StatFS
+	EUID          func() int
+	Now           func() time.Time
+	After         func(time.Duration) (<-chan time.Time, func())
+	OnSend        func(any) error
+	Sleep         func(context.Context, time.Duration) error
+	DiscoverEvery time.Duration
+	Pace          *Pace
+	OnTaskStart   func()
+	Log           *log.Logger
 	// PolicyPath is the runner policy. Empty means /etc/bot-agent/runner.toml.
 	// PolicyUID overrides the owner check in tests; production leaves it nil.
 	// Helper, when set, replaces the socket dial. HelperPath is the socket
@@ -111,9 +110,6 @@ func (o Options) withDefaults() Options {
 	}
 	if o.SuperviseEvery <= 0 {
 		o.SuperviseEvery = superviseEvery
-	}
-	if o.ServicesRefreshEvery <= 0 {
-		o.ServicesRefreshEvery = 300 * time.Second
 	}
 	if o.GroupPath == "" {
 		o.GroupPath = policy.DefaultGroup
@@ -288,18 +284,18 @@ type agent struct {
 	offset   time.Duration
 	checks   []protocol.HealthCheck
 
-	metricsEvery     time.Duration
-	procEvery        time.Duration
-	healthEvery      time.Duration
-	pingEvery        time.Duration
-	configured       []protocol.HealthCheck
-	lastCanon        string
-	lastServicesSent time.Time
+	metricsEvery time.Duration
+	procEvery    time.Duration
+	healthEvery  time.Duration
+	pingEvery    time.Duration
+	configured   []protocol.HealthCheck
+	lastCanon    string
 
 	unmappedOnce  atomic.Bool
 	ownedOnce     atomic.Bool
 	containerOnce atomic.Bool
 	listCutOnce   atomic.Bool
+	activityOnce  atomic.Bool
 	// docker is the hello.programs.docker state (agent-protocol v1.17
 	// item 3). Only discovery and the session loop touch it, under mu.
 	docker dockerFlag

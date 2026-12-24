@@ -54,7 +54,7 @@ func TestHelloHostFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := `"host_files":[{"name":"dd-policy","path":"/etc/dd-worker/policy.toml","secret":false,"unit":"dd-worker.service","health":true},` +
-		`{"name":"dd-secrets","path":"/etc/dd-worker/secrets.env","secret":true,"unit":"dd-worker.service","health":false}],"agent_upgrade":false,"image_healthcheck_policy":true,"auto_action_lines":true,"remove_prev":true,"private_ports":{"interface":"","address":""}}`
+		`{"name":"dd-secrets","path":"/etc/dd-worker/secrets.env","secret":true,"unit":"dd-worker.service","health":false}],"agent_upgrade":false,"image_healthcheck_policy":true,"auto_action_lines":true,"remove_prev":true,"listener_activity":true,"private_ports":{"interface":"","address":""}}`
 	if !strings.HasSuffix(string(b), want) || strings.Contains(string(b), "/usr/local/bin") {
 		t.Fatalf("%s", b)
 	}

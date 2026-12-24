@@ -50,6 +50,8 @@ Rewrites are atomic: temp file in the same directory, mode 0600, fsync, rename. 
 
 A services report is the host's full set, so the agent sends one only from a complete discovery: the process scan succeeded and, when the program policy is enabled, the helper's owned-program lookup succeeded and, when images are enabled, `container_list` succeeded. If any of those fail, that cycle sends no `services` frame and the previous report stays. `hello` includes `services_complete`, which is false with `services` empty when the first discovery did not finish, so the server does not store that hello as the full set (agent-protocol v1.3.2).
 
+Listener activity (agent-protocol v1.37, spec `docs/spec-host-check-agent.md` section 1, `internal/agent/discover/activity.go`). After each complete pass the agent streams `/proc/net/tcp` and `tcp6` once more and keeps, per reported port, whether it listens beyond loopback and three booleans: a connection from this host, a private network or the internet was open. Nothing else leaves the host. Every complete pass sends a `services` frame, so the server can count looks; health checks are filtered again only when the set changed. A published container port is forwarded by the kernel and shows no connection on its host listener, so it is reported not measured, and so is any root listener that might be one: a doubt never reads as "none seen". Podman and swarm ingress ports are not recognised.
+
 The user-scope systemd caveat from spec-v1 still applies: a system user cannot read another user's bus. Units are inferred from the cgroup path, which needs no bus.
 
 ## Phase 2: logs, deploy, run/stop
