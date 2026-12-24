@@ -50,6 +50,7 @@ func Scan(procRoot, passwdPath string) (Result, error) {
 		return Result{}, err
 	}
 	owners := mapInodes(procRoot)
+	mapByUser(listeners, owners, procRoot)
 	return build(listeners, owners, procRoot, readPasswd(passwdPath)), nil
 }
 
@@ -198,6 +199,79 @@ func mapInodes(procRoot string) map[uint64]int {
 				out[inode] = pid
 			}
 		}
+	}
+	return out
+}
+
+// mapByUser gives a listener no readable fd matched to the systemd unit its
+// socket's user runs (agent-protocol v1.36). The agent cannot read another
+// user's /proc/<pid>/fd, but status and cgroup are readable by everyone, so a
+// user whose system units come down to one names the owner. It adds the unit's
+// lowest pid to owners. A listener it cannot settle stays unmapped.
+func mapByUser(listeners []listener, owners map[uint64]int, procRoot string) {
+	var units map[string]userUnits
+	for _, ln := range listeners {
+		// Root runs many units, so its listeners are never guessed.
+		if _, mapped := owners[ln.inode]; mapped || !ln.hasUID || ln.uid == "0" {
+			continue
+		}
+		if units == nil {
+			units = readUserUnits(procRoot)
+		}
+		if u, ok := units[ln.uid]; ok && !u.several && !ownUnit(u.unit) {
+			owners[ln.inode] = u.pid
+		}
+	}
+}
+
+// ownUnit reports a Deploybot program's unit. The helper reads those units'
+// sockets exactly (ApplyOwned) and replaces their rows, so a guessed port
+// would vanish with the row.
+func ownUnit(unit string) bool {
+	return strings.HasPrefix(unit, "deploybot-")
+}
+
+// userUnits is the system unit one uid's processes run in, with the lowest
+// pid seen there. several is set when they run in more than one.
+type userUnits struct {
+	unit    string
+	pid     int
+	several bool
+}
+
+// readUserUnits reads every process's uid and cgroup. Processes outside a
+// system .service unit (a login session, a user unit, a container) are left out.
+func readUserUnits(procRoot string) map[string]userUnits {
+	out := map[string]userUnits{}
+	entries, err := os.ReadDir(procRoot)
+	if err != nil {
+		return out
+	}
+	for _, e := range entries {
+		pid, err := strconv.Atoi(e.Name())
+		if err != nil {
+			continue
+		}
+		cgroup := readFile(filepath.Join(procRoot, e.Name(), "cgroup"))
+		unit, scope, ok := ParseCgroup(cgroup)
+		// A unit below a .scope belongs to a container that runs systemd.
+		if !ok || scope != "system" || strings.Contains(cgroup, ".scope/") {
+			continue
+		}
+		uid := collect.ParseStatus(readFile(filepath.Join(procRoot, e.Name(), "status"))).UID
+		if uid == "" {
+			continue
+		}
+		u, seen := out[uid]
+		switch {
+		case !seen:
+			u = userUnits{unit: unit, pid: pid}
+		case u.unit != unit:
+			u.several = true
+		case pid < u.pid:
+			u.pid = pid
+		}
+		out[uid] = u
 	}
 	return out
 }
