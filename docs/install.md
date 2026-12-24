@@ -11,7 +11,7 @@ The installer copies files only from the bundle. It does not download anything. 
 - A Linux host with systemd, and root on that host. `uname -m` must print `x86_64` or `aarch64`. The installer calls these `amd64` and `arm64`. It is written for a Debian-family host.
 - A terminal on the host. From your own machine, `ssh -t <host>` gives you one, so sudo can ask for your password.
 - Docker on the host, if it will run catalog images or the edge: Docker Engine 20.10 or later (API 1.41). Shared networks need Docker 25 or later (API 1.44). The agent uses the newest API version both sides speak, up to 1.47. A host that runs programs only does not need Docker.
-- An organization and a project in the console. The host joins your organization; each project then gets `metrics` or `deploy` access to it from an org owner or admin. Creating a project, approving a new host and granting host access are done in the console only; there is no MCP tool for them.
+- An organization and a project in the console. The host joins your organization; each project then gets `metrics` or `deploy` access to it from an org owner or admin. These are set in the console. An org owner or admin's AI agent can also propose a new project, or a project's access to a host that is already enrolled, with the MCP tool `propose_setup`; they approve it in the console. Approving a new host is done in the console only.
 - An org owner or admin to approve the host. Enrol prints a link; they open it signed in to the console, on a phone or a computer.
 - The server URL for enrol. Use `wss://<your-api-host>`. A dev server on loopback uses `ws://127.0.0.1:<port>` or `ws://localhost:<port>`, and those commands need `--insecure-dev`.
 - Bundle v0.2.22 or later (the latest release), for `enroll --approve`, and a Deploybot server with approval enrol (api-v1 v1.70, server v0.2.55 or later).
@@ -19,11 +19,11 @@ The installer copies files only from the bundle. It does not download anything. 
 
 ## Enrol with an AI agent
 
-An AI coding agent (Claude Code, Codex CLI, or another) can do every step of this guide for you except one: approving the host. The agent prepares and enrols the host and gives you the `approve:` link; you open it and approve the host yourself.
+An AI coding agent (Claude Code, Codex CLI, or another) can take you through this guide: it prepares each command, you run it on the host, and it reads the output with you. The enrol command prints an `approve:` link; you open it and approve the host yourself.
 
 The agent's steps are in a short runbook of their own: [Enrol a host with an AI agent](enrol-agent.md). Point the agent at it, or at https://deploybot.dev/llms.txt, which links it. For example: "Add my server `<host>` to Deploybot project `<slug>` following https://deploybot.dev/llms.txt."
 
-Reaching the host for setup is your job: Deploybot has no access to a host before it is enrolled. Give the agent your own SSH, a shell on the host, your cloud provider's remote tools, or paste its commands yourself. Once the host shows online, you can remove that access; from then on everything goes through Deploybot.
+The agent needs no SSH, key or shell for this. If you prefer, you can let it use your own access (your SSH, a shell on the host or your cloud provider's remote tools) for the setup only; take that access back once the host shows online. Deploybot itself has no access to a host before it is enrolled, and never holds your SSH keys.
 
 ## Download and verify
 
