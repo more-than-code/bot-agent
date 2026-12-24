@@ -25,6 +25,7 @@ import (
 	"github.com/more-than-code/bot-agent/internal/agent/programs"
 	"github.com/more-than-code/bot-agent/internal/agent/protocol"
 	"github.com/more-than-code/bot-agent/internal/agent/redact"
+	"github.com/more-than-code/bot-agent/internal/agent/unusedimages"
 )
 
 const maxJournalRead = 1 << 20
@@ -113,6 +114,9 @@ func Handle(ctx context.Context, verb string, in []byte, sys Sys) []byte {
 	}
 	if verb == dockerusage.Verb {
 		return handleDockerDF(ctx, in, sys)
+	}
+	if verb == unusedimages.List || verb == unusedimages.Remove {
+		return handleUnusedImages(ctx, verb, in, sys)
 	}
 	if images.IsVerb(verb) {
 		return handleImage(ctx, verb, in, sys)

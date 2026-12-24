@@ -188,7 +188,7 @@ private_interface = "tailscale0"
 ```
 
 - Without the line, or with `""`, private ports are off and a deploy with one is refused. The installer never writes the line, and the console can't change it.
-- The name has at most 15 letters, digits, `_`, `.` or `-` and starts with a letter or digit. `lo` and names that start with `docker`, `br-` or `veth` are refused (`invalid: parse`). `policy check` prints `private_interface=<name>` as its last line.
+- The name has at most 15 letters, digits, `_`, `.` or `-` and starts with a letter or digit. `lo` and names that start with `docker`, `br-` or `veth` are refused (`invalid: parse`). `policy check` prints `private_interface=<name>`.
 - The interface must be up and have exactly one IPv4 address in `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16` or `100.64.0.0/10`. Otherwise the deploy fails with "the host's private interface has no usable address", and the running container is left alone. The helper's log names the interface.
 - A private port is published on `127.0.0.1` and on the private address. Health checks and routes keep using `127.0.0.1`.
 - The setting covers the whole host: every project in `projects` may publish private ports.
@@ -321,7 +321,22 @@ From bot-agent 0.2.16 (agent-protocol v1.22), the root can let the org's owners 
 console_policy = true
 ```
 
-Every other key stays the root's: the console cannot change `run_as`, `dirs`, `exec_allow`, `allow_shell`, shared networks, `host_files`, `agent_upgrade` or `console_policy` itself. An apply is checked by the helper against the file it was made from (an edit by hand in between refuses it), keeps the previous file as `/var/lib/bot-agent-runner/policy/runner.toml.prev` (root only), writes the new one with the old file's mode less group and world write and its group, owner root (so `0640 root:bot-agent` stays readable to the agent), restarts bot-agent, and puts the previous file back when the agent does not reconnect within 90 seconds (it looks for `last_hello` in `BOT_AGENT_STATE_DIR` from `/etc/bot-agent/env`, like the installer). If the apply is killed before it ends (a reboot), the helper finishes it the next time the agent talks to it: a runner.toml still at the new version goes back to the previous file and the result is `rolled_back` `not_reconnected`; one you edited since stays and the result is `failed` `changed`. To restore by hand: `sudo install -m 0644 -o root -g root /var/lib/bot-agent-runner/policy/runner.toml.prev /etc/bot-agent/runner.toml`, then restart bot-agent. A `runner.toml.prev` left in `/etc/bot-agent` by an older helper is not used or changed. While the line is on, the host's image patterns are shown to org owners and admins. `bot-agent policy check` ends with `console_policy=true` or `false`. An agent older than 0.2.16 rejects the key as `unknown_key`, which turns programs and images off, so upgrade first.
+Every other key stays the root's: the console cannot change `run_as`, `dirs`, `exec_allow`, `allow_shell`, shared networks, `host_files`, `agent_upgrade`, `image_cleanup` or `console_policy` itself. An apply is checked by the helper against the file it was made from (an edit by hand in between refuses it), keeps the previous file as `/var/lib/bot-agent-runner/policy/runner.toml.prev` (root only), writes the new one with the old file's mode less group and world write and its group, owner root (so `0640 root:bot-agent` stays readable to the agent), restarts bot-agent, and puts the previous file back when the agent does not reconnect within 90 seconds (it looks for `last_hello` in `BOT_AGENT_STATE_DIR` from `/etc/bot-agent/env`, like the installer). If the apply is killed before it ends (a reboot), the helper finishes it the next time the agent talks to it: a runner.toml still at the new version goes back to the previous file and the result is `rolled_back` `not_reconnected`; one you edited since stays and the result is `failed` `changed`. To restore by hand: `sudo install -m 0644 -o root -g root /var/lib/bot-agent-runner/policy/runner.toml.prev /etc/bot-agent/runner.toml`, then restart bot-agent. A `runner.toml.prev` left in `/etc/bot-agent` by an older helper is not used or changed. While the line is on, the host's image patterns are shown to org owners and admins. `bot-agent policy check` ends with `console_policy=true` or `false`. An agent older than 0.2.16 rejects the key as `unknown_key`, which turns programs and images off, so upgrade first.
+
+### Deleting images no container uses
+
+From bot-agent 0.2.26 (agent-protocol v1.38), the root can let the org's owners and admins delete, from the host's Check tab in the Deploybot console, images that no container uses. It is off until root adds one line:
+
+```toml
+image_cleanup = true
+```
+
+- It needs `images` on. `policy check` prints `image_cleanup=true` as its last line when it is in effect. The installer never writes the line, and the console can't change it.
+- The helper deletes only by image id, never by force, and only an image that no container, running or stopped, was created from. So the image of a running service, of its previous copy kept for rollback, and of a stopped job stays.
+- **It covers every such image on the host**, also those Deploybot did not pull: the helper cannot know who pulled an image. An image that was built on the host, or is gone from its registry, cannot be brought back. The console names the images for which Docker does not show a registry before anything is deleted.
+- Docker keeps an image that has more than one name, such as `app:v1` and `app:latest`. Remove the extra name by hand first (`docker rmi app:v1`).
+- Volumes, containers, networks and the build cache are never touched.
+- An older agent rejects the key as `unknown_key`, which turns programs and images off. Upgrade the agent first, then add the line and restart the agent. Remove the line before going back to an older agent.
 
 ### Program secrets
 

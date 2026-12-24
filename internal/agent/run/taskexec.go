@@ -16,6 +16,7 @@ import (
 	"github.com/more-than-code/bot-agent/internal/agent/programs"
 	"github.com/more-than-code/bot-agent/internal/agent/protocol"
 	"github.com/more-than-code/bot-agent/internal/agent/tasks"
+	"github.com/more-than-code/bot-agent/internal/agent/unusedimages"
 )
 
 const (
@@ -182,6 +183,9 @@ func (a *agent) execute(ctx context.Context, task protocol.Task) (protocol.TaskR
 		if code == "policy_denied" && tasks.ImageKind(task.Kind) {
 			rej.Cause = tasks.PolicyCause(task, a.policy)
 		}
+		if code == "policy_denied" && task.Kind == unusedimages.Remove {
+			rej.Cause = protocol.CauseImageCleanupOff
+		}
 		switch {
 		case rej.Field != "":
 			a.opt.Log.Printf("bot-agent: task_reject code=%s field=%s", quoteLog(code), quoteLog(rej.Field))
@@ -209,6 +213,9 @@ func (a *agent) execute(ctx context.Context, task protocol.Task) (protocol.TaskR
 	}
 	if task.Kind == dockerusage.Kind {
 		return protocol.TaskReject{}, a.runDockerUsage(ctx, task), true
+	}
+	if task.Kind == unusedimages.List || task.Kind == unusedimages.Remove {
+		return protocol.TaskReject{}, a.runUnusedImages(ctx, task), true
 	}
 	if _, ok := programs.Verb(task.Kind); ok {
 		return protocol.TaskReject{}, a.runProgram(ctx, task), true

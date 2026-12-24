@@ -160,6 +160,10 @@ type Programs struct {
 	// ListenerActivity is the v1.37 flag: this agent sends
 	// listener_activity in every services frame. This agent always sets it.
 	ListenerActivity bool `json:"listener_activity,omitempty"`
+	// ImageCleanup is the v1.38 opt-in: true only when images are on and
+	// image_cleanup = true. It is always sent, false included, so the server
+	// can tell a host with the switch off from an agent without the tasks.
+	ImageCleanup bool `json:"image_cleanup"`
 	// ConsolePolicy is the v1.22 opt-in: true only when the policy is valid
 	// and console_policy = true. Sent only when true, so an older API never
 	// sees it.
@@ -411,12 +415,15 @@ const (
 	CauseHostNetwork   = "host_network"
 	// CausePrivatePort is agent-protocol v1.34.
 	CausePrivatePort = "private_port"
+	// CauseImageCleanupOff is agent-protocol v1.38: a remove of unused
+	// images on a host without image_cleanup = true.
+	CauseImageCleanupOff = "image_cleanup_off"
 )
 
 // ValidRejectCause reports a task_reject cause the agent may send.
 func ValidRejectCause(s string) bool {
 	switch s {
-	case CauseImagesOff, CauseProject, CauseImage, CauseDigest, CauseSharedNetwork, CauseHostNetwork, CausePrivatePort:
+	case CauseImagesOff, CauseProject, CauseImage, CauseDigest, CauseSharedNetwork, CauseHostNetwork, CausePrivatePort, CauseImageCleanupOff:
 		return true
 	}
 	return false
