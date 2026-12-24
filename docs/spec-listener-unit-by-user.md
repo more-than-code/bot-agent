@@ -2,6 +2,8 @@
 
 DD vtvm (`DEF-20261224-host-services-tab-name-found-programs-po-vtvm`). Joe asked on 2026-12-24 by voice why Postgres on `us1-portkey-io` shows no name and no status on the host page, and why Caddy shows three times. Approved by Joe on 2026-12-24 ("Approve as written", decision card).
 
+**Rev 2 (2026-12-24, DD hoju, found in the review of the first code PR):** step 2 of the rule also leaves out a unit that runs processes of more than one user, and says how a container is told from a host unit. Decided in the project under Joe's self-direction rule, not approved by Joe himself.
+
 Tier 3: it changes what the agent reports (agent-protocol v1.36, a rule for filling `Discovered`; no new field, no new frame). No helper change, no `runner.toml` change, no installer change, no server change. Pairs with the console spec bot-control-plane `docs/spec-host-programs-on-processes.md`, which moves such programs to the Processes tab.
 
 ## 1. Goal
@@ -21,7 +23,7 @@ Only Deploybot's own programs and containers escape this, because the root helpe
 For each unmapped listener whose socket uid is known, after the existing mapping:
 
 1. Take every process whose uid is that uid (the `Uid` of `/proc/<pid>/status`, which the process list already reads and every user may read).
-2. Read each one's cgroup (`/proc/<pid>/cgroup`, readable by every user) and keep the ones in a system-scope `.service` unit (`ParseCgroup`, scope `system`). Processes in a login session, a user unit or a container scope are left out.
+2. Read each one's cgroup (`/proc/<pid>/cgroup`, readable by every user) and keep the ones in a system-scope `.service` unit (`ParseCgroup`, scope `system`). Processes in a login session, a user unit or a container scope are left out: a unit counts only when nothing but slices is above it in the cgroup path, so systemd inside a container (`docker-<id>.scope/…`, `/lxc.payload.<name>/…`, `systemd-nspawn@<name>.service/payload/…`) does not. A unit that also runs processes of another uid is left out too: a user's cron job stays in `cron.service` next to root's daemon, and `cron.service` is not that user's unit.
 3. If those processes are all in one unit, the listener belongs to that unit. It joins that unit's row exactly as a mapped listener does: `kind` `systemd`, `systemd_unit`, `systemd_scope` `system`, `name` from the unit name (`postgresql@18-main.service` gives `postgresql-18-main`), `pid` the lowest pid kept in step 2, `process_name` that process's name, `user` unchanged. Several listeners of the same user become one row with several ports.
 4. Otherwise (no such process, or more than one unit) the listener stays `port-<n>` as today.
 
@@ -31,7 +33,7 @@ The rule never applies to uid 0: root runs many units, so step 3 could not hold 
 
 What it covers: a daemon with its own user and one unit (Postgres, Redis, MySQL, MongoDB, RabbitMQ, Grafana, Prometheus). What it does not: root's listeners (sshd, nginx's master), a user that runs two units (two Postgres clusters stay `port-5432` and `port-5433`), and containers in the host network (on `us1-portkey-io` the api and mcp containers both run as uid 65532, so `port-8190` and `port-8191` stay; DD 9jq4).
 
-It is a deduction, not a read of the socket's owner. It is wrong only when a user's one unit exists and that same user also listens from outside any unit (a hand-started second server in a shell): that port is then shown on the unit's row. The row's `user` and ports stay true.
+It is a deduction, not a read of the socket's owner. A second unit that runs only as that user still counts, so while a systemd timer's one-shot service runs as `postgres`, its listener is `port-5432` until the job ends. The deduction is wrong only when a user's one unit exists and that same user also listens from outside any unit (a hand-started second server in a shell): that port is then shown on the unit's row. The row's `user` and ports stay true.
 
 ## 4. Alternative not chosen: ask the root helper
 
@@ -60,6 +62,9 @@ Unit tests in `internal/agent/discover` on a fake `/proc`:
 7. A listener with no parsable uid stays `port-<n>`.
 8. A listener the agent can map by `fd` is unchanged by the rule, and a unit already mapped that way gains the user's unmapped ports instead of a second row.
 9. `ServiceFor` returns the row's name for a process in that unit.
+10. A cron job of that user runs in `cron.service` with root's daemon: the unit keeps the listener.
+11. A user with a cron job and a hand-started server in a session: the server stays `port-<n>`, and root's cron daemon is linked to no row.
+12. systemd inside a container with no `.scope` in the path (Docker with the cgroupfs driver, LXC, nspawn): stays `port-<n>`.
 
 Gates: the checks the path map selects (`go`, `race`), run as a non-root user.
 
