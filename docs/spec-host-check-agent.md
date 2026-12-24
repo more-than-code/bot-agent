@@ -1,6 +1,6 @@
 # Spec: host check, the agent and helper side (agent-protocol v1.37 and v1.38)
 
-Rev 1, 2026-12-24. DD owbr (`DEF-20261224-host-check-report-what-looks-unused-or-o-owbr`). Tier 3: the agent protocol, the root helper and `runner.toml`. **Status: waiting for Joe's approval. No code before it.**
+Rev 1, 2026-12-24. DD owbr (`DEF-20261224-host-check-report-what-looks-unused-or-o-owbr`). Tier 3: the agent protocol, the root helper and `runner.toml`. **Status: approved by Joe on 2026-12-24 ("Approve as written", decision card), with the recommendations of the console spec, section 8.** Each step is built in its own pull requests.
 
 Pairs with bot-control-plane `docs/spec-host-check.md`, which holds the goal, the console, the API and the decisions. That spec's step 1 needs nothing from the agent. This spec is its step 2 (v1.37) and step 3 (v1.38), each its own pull request and agent release.
 
