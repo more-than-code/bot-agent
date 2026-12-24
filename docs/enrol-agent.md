@@ -6,7 +6,7 @@ By default the agent prepares each command and the user runs it on the host. The
 
 ## Before you start
 
-- The user needs an organization and a project in the Deploybot console. With the Deploybot MCP server, `propose_setup` proposes a new project and its access to a host, and the user approves it in the console. Approving a new host is done in the console only.
+- The user needs an organization and a project in the Deploybot console. If the user is an org owner or admin, you can propose a new project with the MCP tool `propose_setup`, and they approve it in the console. Do not propose access for a host that is not enrolled yet: an org owner or admin chooses its project access when they approve the host in the console (step 6).
 - The host: Linux with systemd, `x86_64` or `aarch64`, Debian family, and root (sudo). Docker Engine 20.10 or later if it will run catalog images.
 - A terminal on the host for the user: their own SSH session (`ssh -t <host>`), the host's console, or their cloud provider's browser terminal. Deploybot has no access to a host before it is enrolled.
 
@@ -32,13 +32,13 @@ Every command runs on the host unless the step says otherwise. In them, replace 
 1. **Check the host:** `uname -m; systemctl --version | head -1; sudo true && echo sudo-ok`. `uname -m` must print `x86_64` or `aarch64`, and the last line must be `sudo-ok`. sudo may ask the user for their password. If you run the commands yourself, use `sudo -n true` instead, which fails rather than asks.
 2. **Find the latest version**, where you run (or let the user run it):
    ```bash
-   V=$(curl -fsSL https://api.github.com/repos/more-than-code/bot-agent/releases/latest | sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p')
+   curl -fsSL https://api.github.com/repos/more-than-code/bot-agent/releases/latest | sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p'
    ```
-   The GitHub API allows 60 unauthenticated requests an hour per IP address. If `V` is empty, read the tag from the redirect instead:
+   The command prints the version, such as `0.2.24`. The GitHub API allows 60 unauthenticated requests an hour per IP address; if nothing is printed, read the tag from the redirect instead:
    ```bash
-   V=$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/more-than-code/bot-agent/releases/latest | sed -n 's#.*/tag/v\([0-9.]*\)$#\1#p')
+   curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/more-than-code/bot-agent/releases/latest | sed -n 's#.*/tag/v\([0-9.]*\)$#\1#p'; echo
    ```
-   Or ask the user for the version. `V` is the `<version>` in the steps below. Stop if it is empty or is not digits and dots, such as `0.2.22`. The steps need v0.2.22 or later.
+   Or ask the user for the version. This is the `<version>` in the steps below. Stop if you have none, or if it is not digits and dots. The steps need v0.2.22 or later.
 3. **Download and verify** on the host, in a plain path (letters, digits, `. _ / + -`):
    ```bash
    mkdir -p ~/bot-agent-install && cd ~/bot-agent-install && \
