@@ -146,6 +146,9 @@ func TestByUserOutsideSystemUnits(t *testing.T) {
 		"user unit":                  "0::/user.slice/user-113.slice/user@113.service/app.slice/db.service\n",
 		"container":                  "0::/system.slice/docker-0123abcd.scope\n",
 		"systemd inside a container": "0::/system.slice/docker-0123abcd.scope/system.slice/postgresql.service\n",
+		"docker without a scope":     "0::/docker/0123abcd/system.slice/postgresql.service\n",
+		"lxc":                        "0::/lxc.payload.c1/system.slice/postgresql.service\n",
+		"nspawn":                     "0::/machine.slice/systemd-nspawn@c1.service/payload/system.slice/postgresql.service\n",
 		"session":                    sessionCgroup,
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -195,5 +198,29 @@ func TestByUserLeavesDeploybotUnits(t *testing.T) {
 	}
 	if row := mustSvc(t, res, "port-3000"); res.Unmapped != 1 || !slices.Equal(row.Ports, []int{3000}) {
 		t.Fatalf("unmapped %d, port-3000 %+v", res.Unmapped, row)
+	}
+}
+
+// A unit another user also runs in is not this user's. A cron job stays in
+// cron.service, next to root's daemon (DD hoju).
+func cronJob(uid string) []fakeProc {
+	const cgroup = "0::/system.slice/cron.service\n"
+	return []fakeProc{
+		{pid: 500, uid: "0", comm: "cron", cgroup: cgroup},
+		{pid: 2000, uid: uid, comm: "pg_dump", cgroup: cgroup},
+	}
+}
+
+func TestByUserKeepsUnitDuringCronJob(t *testing.T) {
+	res := scanFake(t, []fakeSocket{{5432, "113"}}, append(postgresProcs(), cronJob("113")...))
+	wantPostgres(t, res, 5432)
+}
+
+func TestByUserNeverNamesCron(t *testing.T) {
+	procs := append(cronJob("113"), fakeProc{pid: 650, uid: "113", comm: "devserver", cgroup: sessionCgroup})
+	res := scanFake(t, []fakeSocket{{3000, "113"}}, procs)
+	wantUnmapped(t, res, 3000)
+	if got := res.ServiceFor(500, "0::/system.slice/cron.service\n"); got != "" {
+		t.Fatalf("cron daemon linked to %q", got)
 	}
 }
