@@ -1,6 +1,6 @@
 # Spec: name another user's listener by its systemd unit
 
-DD vtvm (`DEF-20261224-host-services-tab-name-found-programs-po-vtvm`). Joe asked on 2026-12-24 by voice why Postgres on `us1-portkey-io` shows no name and no status on the host page, and why Caddy shows three times. Status: waits for Joe's approval. No code before that.
+DD vtvm (`DEF-20261224-host-services-tab-name-found-programs-po-vtvm`). Joe asked on 2026-12-24 by voice why Postgres on `us1-portkey-io` shows no name and no status on the host page, and why Caddy shows three times. Approved by Joe on 2026-12-24 ("Approve as written", decision card).
 
 Tier 3: it changes what the agent reports (agent-protocol v1.36, a rule for filling `Discovered`; no new field, no new frame). No helper change, no `runner.toml` change, no installer change, no server change. Pairs with the console spec bot-control-plane `docs/spec-host-programs-on-processes.md`, which moves such programs to the Processes tab.
 
