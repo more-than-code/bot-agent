@@ -233,3 +233,10 @@ func TestAutoActionLinesSession(t *testing.T) {
 		}
 	}
 }
+
+func TestRemovePrevHello(t *testing.T) {
+	a := &agent{policy: policy.Policy{Exists: true, Valid: true}}
+	if p, _ := a.helloPrograms(); p == nil || !p.RemovePrev {
+		t.Fatalf("%+v", p)
+	}
+}

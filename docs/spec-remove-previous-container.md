@@ -1,6 +1,6 @@
 # Spec: removing a container also removes its previous copy (agent-protocol v1.35, api-v1 v1.86)
 
-Rev 1, 2026-12-24. DD 3zvq (DEF-20261224-removing-a-container-leaves-its-previous-3zvq). Tier 3: the root helper, the agent protocol and api-v1. One bot-agent PR and one bot-control-plane PR. No migration, no `runner.toml` change. **Status: waiting for Joe's approval.**
+Rev 1, 2026-12-24. DD 3zvq (DEF-20261224-removing-a-container-leaves-its-previous-3zvq). Tier 3: the root helper, the agent protocol and api-v1. One bot-agent PR and one bot-control-plane PR. No migration, no `runner.toml` change. **Status: approved by Joe on 2026-12-24 (decision card, "Approve as written").**
 
 ## 1. Problem
 
