@@ -2,7 +2,7 @@
 
 DD vtvm (`DEF-20261224-host-services-tab-name-found-programs-po-vtvm`). Joe asked on 2026-12-24 by voice why Postgres on `us1-portkey-io` shows no name and no status on the host page, and why Caddy shows three times. Status: waits for Joe's approval. No code before that.
 
-Tier 3: it changes what the agent reports (agent-protocol v1.35, a rule for filling `Discovered`; no new field, no new frame). No helper change, no `runner.toml` change, no installer change, no server change. Pairs with the console spec bot-control-plane `docs/spec-host-programs-on-processes.md`, which moves such programs to the Processes tab.
+Tier 3: it changes what the agent reports (agent-protocol v1.36, a rule for filling `Discovered`; no new field, no new frame). No helper change, no `runner.toml` change, no installer change, no server change. Pairs with the console spec bot-control-plane `docs/spec-host-programs-on-processes.md`, which moves such programs to the Processes tab.
 
 ## 1. Goal
 
@@ -16,7 +16,7 @@ On `us1-portkey-io` (Joe's screenshot, 2026-12-24) that is `port 5432 · postgre
 
 Only Deploybot's own programs and containers escape this, because the root helper reads their sockets (`sockets` by cgroup, v1.2; `container_list`, v1.3).
 
-## 3. The rule (agent-protocol v1.35)
+## 3. The rule (agent-protocol v1.36)
 
 For each unmapped listener whose socket uid is known, after the existing mapping:
 
@@ -39,7 +39,7 @@ The helper can read every process's `fd` directory, so a new helper verb could n
 
 ## 5. Contracts
 
-- agent-protocol v1.35: the section above, added to `docs/contracts/agent-protocol-v1.md` in the code PR. The `Discovered` shape and every frame are unchanged, and no hello flag is added. Any server accepts the report.
+- agent-protocol v1.36: the section above, added to `docs/contracts/agent-protocol-v1.md` in the code PR. The `Discovered` shape and every frame are unchanged, and no hello flag is added. Any server accepts the report.
 - Effect on the server, with no server change: on the first report after the upgrade the row `port-5432` is no longer reported and gets `gone_at`; a new row `postgresql-18-main` appears. A display name or health check someone set on the old `port-<n>` row stays on that old row and is not carried over.
 - No rollback step: an older agent reports `port-<n>` again and the rows swap back.
 
