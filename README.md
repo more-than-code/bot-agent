@@ -30,6 +30,8 @@ The console no longer issues join tokens. Hosts enrolled with one keep working, 
 
 ## Service Discovery & Health Checks
 
+A program that runs under its own user in one systemd unit, such as Postgres or Caddy, is reported as that unit with all its ports. A listener of root, or of a user who runs several units or none, is reported as `port-<n>`, because the agent may not read which process holds it. See agent-protocol v1.36.
+
 Discovered services are re-sent at least every 5 minutes while connected; see agent-protocol v1.2.
 
 A services report is the host's full set, so it is sent only from a complete discovery. If the process scan fails, or the program policy is enabled and the owned-program lookup fails, or images are enabled and `container_list` fails, that cycle sends nothing and the previous report stays. `hello` carries `services_complete`. It is false, with `services` empty, when the first discovery did not finish, so the server does not treat that hello as the full set. See agent-protocol v1.3.2.
