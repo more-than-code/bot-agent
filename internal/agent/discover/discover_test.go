@@ -233,17 +233,12 @@ func TestParseCgroup(t *testing.T) {
 	}
 }
 
-// On cgroup v1 (OpenVZ) only systemd's own hierarchy names the unit. The
-// other controllers, and the empty v2 line of a mixed host, say "/".
+// A mixed host can add an empty v2 line to the v1 ones.
 func TestParseCgroupV1(t *testing.T) {
-	const v1 = "13:pids:/\n12:cpu,cpuacct:/\n1:name=systemd:/system.slice/caddy.service\n"
-	for name, text := range map[string]string{
-		"v1":                 v1,
-		"v1 and an empty v2": v1 + "0::/\n",
-	} {
+	for _, text := range []string{pgCgroupV1, pgCgroupV1 + "0::/\n"} {
 		unit, scope, ok := ParseCgroup(text)
-		if !ok || unit != "caddy.service" || scope != "system" {
-			t.Fatalf("%s: %q %q %v", name, unit, scope, ok)
+		if !ok || unit != "postgresql@18-main.service" || scope != "system" {
+			t.Fatalf("%q %q %v from %q", unit, scope, ok, text)
 		}
 	}
 }
