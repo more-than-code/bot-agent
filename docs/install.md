@@ -19,11 +19,11 @@ The installer copies files only from the bundle. It does not download anything. 
 
 ## Enrol with an AI agent
 
-An AI coding agent (Claude Code, Codex CLI, or another) can do every step of this guide for you except one: approving the host. The agent prepares and enrols the host and gives you the `approve:` link; you open it and approve the host yourself.
+An AI coding agent (Claude Code, Codex CLI, or another) can take you through this guide: it prepares each command, you run it on the host, and it reads the output with you. The enrol command prints an `approve:` link; you open it and approve the host yourself.
 
 The agent's steps are in a short runbook of their own: [Enrol a host with an AI agent](enrol-agent.md). Point the agent at it, or at https://deploybot.dev/llms.txt, which links it. For example: "Add my server `<host>` to Deploybot project `<slug>` following https://deploybot.dev/llms.txt."
 
-Reaching the host for setup is your job: Deploybot has no access to a host before it is enrolled. Give the agent your own SSH, a shell on the host, your cloud provider's remote tools, or paste its commands yourself. Once the host shows online, you can remove that access; from then on everything goes through Deploybot.
+The agent needs no SSH, key or shell for this. If you prefer, you can let it use your own access (your SSH, a shell on the host or your cloud provider's remote tools) for the setup only; take that access back once the host shows online. Deploybot itself has no access to a host before it is enrolled, and never holds your SSH keys.
 
 ## Download and verify
 
