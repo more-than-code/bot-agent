@@ -248,15 +248,18 @@ func TestParseMountInfoShortest(t *testing.T) {
 }
 
 func TestParseMountInfoBtrfsSubvolumes(t *testing.T) {
-	// The default SUSE layout: / and its siblings are subvolumes of one btrfs
-	// device, so no mount has the root field "/". A bind of a directory inside
-	// a subvolume keeps that subvolume in subvol=, so its root field differs.
+	// The sda3 lines follow a SLES 16.0 host: / and its siblings are subvolumes
+	// of one btrfs device, so no mount has the root field "/", and that kernel
+	// gives each one its own major:minor. A bind of a directory inside a
+	// subvolume keeps that subvolume in subvol=, so its root field differs.
 	const data = "" +
 		"22 1 0:21 / /sys/firmware/efi/efivars rw - efivarfs efivarfs rw\n" +
 		"23 1 0:22 / /sys/fs/selinux rw - selinuxfs selinuxfs rw\n" +
-		"30 1 0:30 /@/home /home rw shared:1 - btrfs /dev/sda3 rw,seclabel,space_cache=v2,subvolid=262,subvol=/@/home\n" +
-		"31 1 0:30 /@/.snapshots/1/snapshot / rw shared:2 - btrfs /dev/sda3 rw,seclabel,space_cache=v2,subvolid=268,subvol=/@/.snapshots/1/snapshot\n" +
-		"32 1 0:30 /@/var /var rw shared:3 - btrfs /dev/sda3 rw,seclabel,space_cache=v2,subvolid=258,subvol=/@/var\n" +
+		"47 68 0:35 /@/.snapshots /.snapshots rw,relatime - btrfs /dev/sda3 rw,seclabel,discard=async,space_cache=v2,subvolid=257,subvol=/@/.snapshots\n" +
+		"65 68 0:38 /@/var /var rw,relatime - btrfs /dev/sda3 rw,seclabel,discard=async,space_cache=v2,subvolid=263,subvol=/@/var\n" +
+		"68 1 0:37 /@/.snapshots/1/snapshot / rw,relatime - btrfs /dev/sda3 rw,seclabel,discard=async,space_cache=v2,subvolid=258,subvol=/@/.snapshots/1/snapshot\n" +
+		"49 68 0:45 /@/boot/grub2/i386-pc /boot/grub2/i386-pc rw,relatime - btrfs /dev/sda3 rw,seclabel,discard=async,space_cache=v2,subvolid=266,subvol=/@/boot/grub2/i386-pc\n" +
+		"57 68 0:49 /@/opt /opt rw,relatime - btrfs /dev/sda3 rw,seclabel,discard=async,space_cache=v2,subvolid=260,subvol=/@/opt\n" +
 		"33 1 8:2 / /boot/efi rw shared:4 - vfat /dev/sda2 rw\n" +
 		"40 1 0:40 /@data/in /srv/in rw - btrfs /dev/sdb1 rw,subvolid=256,subvol=/@data\n" +
 		"41 1 0:41 /my\\040data,1 /mnt/data rw - btrfs /dev/sdc1 rw,subvolid=256,subvol=/my\\040data,1\n" +

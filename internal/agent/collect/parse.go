@@ -215,7 +215,7 @@ type Mount struct {
 
 // ParseMountInfo reads /proc/self/mountinfo.
 // A bind of a subdirectory is not a second disk, so it is skipped. Each
-// major:minor is reported once, at its shortest mount point.
+// device is reported once, at its shortest mount point.
 func ParseMountInfo(data string) ([]Mount, error) {
 	var out []Mount
 	seen := map[string]int{}
@@ -238,8 +238,8 @@ func ParseMountInfo(data string) ([]Mount, error) {
 }
 
 // parseMountInfoLine returns whether the mount is a whole filesystem or btrfs
-// subvolume (not a bind of a directory in one), the mount point, fstype, and
-// major:minor.
+// subvolume (not a bind of a directory in one), the mount point, fstype, and a
+// key for the device: major:minor, or the source for btrfs.
 // Optional fields sit between the mount options and the "-" separator.
 func parseMountInfoLine(line string) (whole bool, path, fst, dev string, ok bool) {
 	f := strings.Fields(line)
@@ -256,15 +256,18 @@ func parseMountInfoLine(line string) (whole bool, path, fst, dev string, ok bool
 	if sep < 0 || sep+1 >= len(f) {
 		return false, "", "", "", false
 	}
-	whole = f[3] == "/"
+	whole, dev = f[3] == "/", f[2]
 	if f[sep+1] == "btrfs" && sep+3 < len(f) {
 		// The root field of a btrfs mount starts at the top of the device, so
 		// a mounted subvolume shows its own path there. subvol= is the last
 		// option and names the subvolume the mount is in.
 		_, subvol, found := strings.Cut(f[sep+3], ",subvol=")
 		whole = whole || found && unescapeMount(f[3]) == unescapeMount(subvol)
+		// Some kernels, such as SUSE's, give each subvolume its own
+		// major:minor. The source device is the same for all of them.
+		dev = f[sep+2]
 	}
-	return whole, unescapeMount(f[4]), f[sep+1], f[2], true
+	return whole, unescapeMount(f[4]), f[sep+1], dev, true
 }
 
 // pseudoFS are filesystems the contract excludes, plus other kernel mounts
