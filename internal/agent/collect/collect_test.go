@@ -4,6 +4,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -243,6 +244,39 @@ func TestParseMountInfoShortest(t *testing.T) {
 		if mounts[i] != want[i] {
 			t.Fatalf("got %+v want %+v", mounts, want)
 		}
+	}
+}
+
+func TestParseMountInfoBtrfsSubvolumes(t *testing.T) {
+	// The sda3 lines follow a SLES 16.0 host: / and its siblings are subvolumes
+	// of one btrfs device, so no mount has the root field "/", and that kernel
+	// gives each one its own major:minor. A bind of a directory inside a
+	// subvolume keeps that subvolume in subvol=, so its root field differs.
+	// The sdc1 lines share one major:minor, as other kernels report it.
+	const data = "" +
+		"22 1 0:21 / /sys/firmware/efi/efivars rw - efivarfs efivarfs rw\n" +
+		"23 1 0:22 / /sys/fs/selinux rw - selinuxfs selinuxfs rw\n" +
+		"47 68 0:35 /@/.snapshots /.snapshots rw,relatime - btrfs /dev/sda3 rw,seclabel,discard=async,space_cache=v2,subvolid=257,subvol=/@/.snapshots\n" +
+		"65 68 0:38 /@/var /var rw,relatime - btrfs /dev/sda3 rw,seclabel,discard=async,space_cache=v2,subvolid=263,subvol=/@/var\n" +
+		"68 1 0:37 /@/.snapshots/1/snapshot / rw,relatime - btrfs /dev/sda3 rw,seclabel,discard=async,space_cache=v2,subvolid=258,subvol=/@/.snapshots/1/snapshot\n" +
+		"49 68 0:45 /@/boot/grub2/i386-pc /boot/grub2/i386-pc rw,relatime - btrfs /dev/sda3 rw,seclabel,discard=async,space_cache=v2,subvolid=266,subvol=/@/boot/grub2/i386-pc\n" +
+		"57 68 0:49 /@/opt /opt rw,relatime - btrfs /dev/sda3 rw,seclabel,discard=async,space_cache=v2,subvolid=260,subvol=/@/opt\n" +
+		"33 1 8:2 / /boot/efi rw shared:4 - vfat /dev/sda2 rw\n" +
+		"40 1 0:40 /@data/in /srv/in rw - btrfs /dev/sdb1 rw,subvolid=256,subvol=/@data\n" +
+		"41 1 0:41 /my\\040data,1 /mnt/data rw - btrfs /dev/sdc1 rw,subvolid=256,subvol=/my\\040data,1\n" +
+		"43 1 0:41 /logs /mnt/data-logs rw - btrfs /dev/sdc1 rw,subvolid=257,subvol=/logs\n" +
+		"42 1 0:41 /my\\040data,1/x /x rw - btrfs /dev/sdc1 rw,subvolid=256,subvol=/my\\040data,1\n"
+	mounts, err := ParseMountInfo(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Mount{
+		{Path: "/", FSType: "btrfs"},
+		{Path: "/boot/efi", FSType: "vfat"},
+		{Path: "/mnt/data", FSType: "btrfs"},
+	}
+	if !slices.Equal(mounts, want) {
+		t.Fatalf("got %+v want %+v", mounts, want)
 	}
 }
 
