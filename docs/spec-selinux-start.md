@@ -1,6 +1,6 @@
 # Spec: the agent starts on SELinux hosts with Docker
 
-Rev 1, 2026-12-25. DD gx0b (DEF-20261225-agent-does-not-start-on-selinux-hosts-wi-gx0b). Tier 3: the installer adds a rule to the host's SELinux policy. One bot-agent PR. No agent-protocol, api-v1, `runner.toml` or unit file change. **Status: waiting for Joe's approval.**
+Rev 1, 2026-12-25. DD gx0b (DEF-20261225-agent-does-not-start-on-selinux-hosts-wi-gx0b). Tier 3: the installer adds a rule to the host's SELinux policy. One bot-agent PR. No agent-protocol, api-v1, `runner.toml` or unit file change. **Status: approved by Joe on 2026-12-25 (decision card, "Approve the rule as written").**
 
 ## 1. Problem
 
@@ -18,7 +18,7 @@ The leading `-` in the unit covers only a missing path, not a refused mount.
 
 Fedora's policy had the same problem with the D-Bus socket, and the change proposed there is also a `mounton` rule for `init_t` ([selinux-policy PR 3394](https://github.com/fedora-selinux/selinux-policy/pull/3394)).
 
-**The agent is probably not the only one.** Three other sandboxes mount over the same socket, and the program tests on both VMs ran with the workaround loaded, so they would not have shown it:
+**The agent is not the only one.** Three other sandboxes mount over the same socket:
 
 | Sandbox | Line |
 |---|---|
@@ -26,7 +26,7 @@ Fedora's policy had the same problem with the D-Bus socket, and the change propo
 | Catalog programs, `internal/runner/files.go` | `InaccessiblePaths=` for the Docker, containerd and Podman sockets |
 | Host file commands, `internal/runner/hostfile.go` | the same `InaccessiblePaths=` |
 
-The test thread has been asked to run each one without the workaround. This spec does not depend on the result, unless a socket turns out to have another SELinux type (section 7).
+Checked on AlmaLinux 10.3 after the approval, without any workaround (systemd 257, container-selinux 2.250.0): the agent, the helper and a unit with the programs' `InaccessiblePaths=` all fail with 226 and the same denial. The Docker and containerd sockets both have the type `container_var_run_t`; there was no Podman socket. With the one rule below loaded, the agent, the helper, a program and a container deploy all work.
 
 ## 2. Goal
 
