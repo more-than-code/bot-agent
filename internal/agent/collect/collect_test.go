@@ -4,6 +4,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -243,6 +244,34 @@ func TestParseMountInfoShortest(t *testing.T) {
 		if mounts[i] != want[i] {
 			t.Fatalf("got %+v want %+v", mounts, want)
 		}
+	}
+}
+
+func TestParseMountInfoBtrfsSubvolumes(t *testing.T) {
+	// The default SUSE layout: / and its siblings are subvolumes of one btrfs
+	// device, so no mount has the root field "/". A bind of a directory inside
+	// a subvolume keeps that subvolume in subvol=, so its root field differs.
+	const data = "" +
+		"22 1 0:21 / /sys/firmware/efi/efivars rw - efivarfs efivarfs rw\n" +
+		"23 1 0:22 / /sys/fs/selinux rw - selinuxfs selinuxfs rw\n" +
+		"30 1 0:30 /@/home /home rw shared:1 - btrfs /dev/sda3 rw,seclabel,space_cache=v2,subvolid=262,subvol=/@/home\n" +
+		"31 1 0:30 /@/.snapshots/1/snapshot / rw shared:2 - btrfs /dev/sda3 rw,seclabel,space_cache=v2,subvolid=268,subvol=/@/.snapshots/1/snapshot\n" +
+		"32 1 0:30 /@/var /var rw shared:3 - btrfs /dev/sda3 rw,seclabel,space_cache=v2,subvolid=258,subvol=/@/var\n" +
+		"33 1 8:2 / /boot/efi rw shared:4 - vfat /dev/sda2 rw\n" +
+		"40 1 0:40 /@data/in /srv/in rw - btrfs /dev/sdb1 rw,subvolid=256,subvol=/@data\n" +
+		"41 1 0:41 /my\\040data,1 /mnt/data rw - btrfs /dev/sdc1 rw,subvolid=256,subvol=/my\\040data,1\n" +
+		"42 1 0:41 /my\\040data,1/x /x rw - btrfs /dev/sdc1 rw,subvolid=256,subvol=/my\\040data,1\n"
+	mounts, err := ParseMountInfo(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Mount{
+		{Path: "/", FSType: "btrfs"},
+		{Path: "/boot/efi", FSType: "vfat"},
+		{Path: "/mnt/data", FSType: "btrfs"},
+	}
+	if !slices.Equal(mounts, want) {
+		t.Fatalf("got %+v want %+v", mounts, want)
 	}
 }
 

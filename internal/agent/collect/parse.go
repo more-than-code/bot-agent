@@ -214,15 +214,15 @@ type Mount struct {
 }
 
 // ParseMountInfo reads /proc/self/mountinfo.
-// A bind of a subdirectory has a root field other than "/", so it is not a
-// second disk. Each major:minor is reported once, at its shortest mount point.
+// A bind of a subdirectory is not a second disk, so it is skipped. Each
+// major:minor is reported once, at its shortest mount point.
 func ParseMountInfo(data string) ([]Mount, error) {
 	var out []Mount
 	seen := map[string]int{}
 	sc := bufio.NewScanner(strings.NewReader(data))
 	for sc.Scan() {
-		root, path, fst, dev, ok := parseMountInfoLine(sc.Text())
-		if !ok || root != "/" || path == "" || fst == "" || pseudoFS[fst] {
+		whole, path, fst, dev, ok := parseMountInfoLine(sc.Text())
+		if !ok || !whole || path == "" || fst == "" || pseudoFS[fst] {
 			continue
 		}
 		if i, dup := seen[dev]; dup {
@@ -237,12 +237,14 @@ func ParseMountInfo(data string) ([]Mount, error) {
 	return out, nil
 }
 
-// parseMountInfoLine returns the root, mount point, fstype, and major:minor.
+// parseMountInfoLine returns whether the mount is a whole filesystem or btrfs
+// subvolume (not a bind of a directory in one), the mount point, fstype, and
+// major:minor.
 // Optional fields sit between the mount options and the "-" separator.
-func parseMountInfoLine(line string) (root, path, fst, dev string, ok bool) {
+func parseMountInfoLine(line string) (whole bool, path, fst, dev string, ok bool) {
 	f := strings.Fields(line)
 	if len(f) < 7 {
-		return "", "", "", "", false
+		return false, "", "", "", false
 	}
 	sep := -1
 	for i := 6; i < len(f); i++ {
@@ -252,9 +254,17 @@ func parseMountInfoLine(line string) (root, path, fst, dev string, ok bool) {
 		}
 	}
 	if sep < 0 || sep+1 >= len(f) {
-		return "", "", "", "", false
+		return false, "", "", "", false
 	}
-	return unescapeMount(f[3]), unescapeMount(f[4]), f[sep+1], f[2], true
+	whole = f[3] == "/"
+	if f[sep+1] == "btrfs" && sep+3 < len(f) {
+		// The root field of a btrfs mount starts at the top of the device, so
+		// a mounted subvolume shows its own path there. subvol= is the last
+		// option and names the subvolume the mount is in.
+		_, subvol, found := strings.Cut(f[sep+3], ",subvol=")
+		whole = whole || found && unescapeMount(f[3]) == unescapeMount(subvol)
+	}
+	return whole, unescapeMount(f[4]), f[sep+1], f[2], true
 }
 
 // pseudoFS are filesystems the contract excludes, plus other kernel mounts
@@ -266,7 +276,7 @@ var pseudoFS = map[string]bool{
 	"pstore": true, "debugfs": true, "fusectl": true, "configfs": true,
 	"mqueue": true, "hugetlbfs": true, "ramfs": true, "nsfs": true,
 	"binfmt_misc": true, "rpc_pipefs": true, "nfsd": true, "devfs": true,
-	"iso9660": true,
+	"iso9660": true, "efivarfs": true, "selinuxfs": true,
 }
 
 func unescapeMount(s string) string {
