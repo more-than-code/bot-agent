@@ -48,6 +48,8 @@ type rig struct {
 	stubs    string
 	log      string
 	noDocker bool
+	// noSemodule hides any semodule of the machine running the tests.
+	noSemodule bool
 }
 
 type cmdResult struct {
@@ -103,24 +105,10 @@ func newRig(t *testing.T) *rig {
 func (rg *rig) env() []string {
 	path := os.Getenv("PATH")
 	if rg.noDocker {
-		// Hide the stub and any host docker so `command -v docker` fails. A
-		// PATH directory that holds docker (on CI runners it is /usr/bin,
-		// next to dirname and the rest) is replaced by a copy of symlinks
-		// without docker, not dropped.
-		_ = os.Remove(filepath.Join(rg.stubs, "docker"))
-		var kept []string
-		for i, dir := range filepath.SplitList(path) {
-			if dir == "" {
-				continue
-			}
-			if _, err := os.Lstat(filepath.Join(dir, "docker")); err == nil {
-				if dir = shadowWithout(dir, filepath.Join(filepath.Dir(rg.log), fmt.Sprintf("path%d", i)), "docker"); dir == "" {
-					continue
-				}
-			}
-			kept = append(kept, dir)
-		}
-		path = strings.Join(kept, string(os.PathListSeparator))
+		path = rg.hide(path, "docker")
+	}
+	if rg.noSemodule {
+		path = rg.hide(path, "semodule")
 	}
 	return append(os.Environ(),
 		"BOT_AGENT_INSTALLER_TEST=1",
@@ -132,6 +120,27 @@ func (rg *rig) env() []string {
 		"BOT_AGENT_INSTALLER_HELLO_WAIT=0",
 		"PATH="+rg.stubs+string(os.PathListSeparator)+path,
 	)
+}
+
+// hide removes the stub named cmd and returns path without any cmd, so
+// `command -v cmd` fails. A PATH directory that holds it (on CI runners
+// docker is in /usr/bin, next to dirname and the rest) is replaced by a copy
+// of symlinks without it, not dropped.
+func (rg *rig) hide(path, cmd string) string {
+	_ = os.Remove(filepath.Join(rg.stubs, cmd))
+	var kept []string
+	for i, dir := range filepath.SplitList(path) {
+		if dir == "" {
+			continue
+		}
+		if _, err := os.Lstat(filepath.Join(dir, cmd)); err == nil {
+			if dir = shadowWithout(dir, filepath.Join(filepath.Dir(rg.log), fmt.Sprintf("path-%s%d", cmd, i)), cmd); dir == "" {
+				continue
+			}
+		}
+		kept = append(kept, dir)
+	}
+	return strings.Join(kept, string(os.PathListSeparator))
 }
 
 // shadowWithout fills shadow (once) with symlinks to every entry of dir
@@ -361,6 +370,10 @@ if [ "${1:-}" = "is-active" ]; then
     printf '%s\n' "inactive"
     exit 3
   fi
+  if [ "${2:-}" = "bot-agent.service" ] && [ -f "$BOT_AGENT_STUB_DIR/agent-down" ]; then
+    printf '%s\n' "activating"
+    exit 3
+  fi
   if [ -f "$BOT_AGENT_STUB_DIR/fail-active" ]; then
     rm -f "$BOT_AGENT_STUB_DIR/fail-active"
     printf '%s\n' "failed"
@@ -382,6 +395,10 @@ if [ "${1:-}" = "is-active" ]; then
   exit 0
 fi
 if [ "${1:-}" = "show" ]; then
+  if [ "${3:-}" = "ExecMainStatus" ]; then
+    cat "$BOT_AGENT_STUB_DIR/main-status" 2>/dev/null || printf '%s\n' "0"
+    exit 0
+  fi
   if [ -f "$BOT_AGENT_STUB_DIR/fail-restarts" ]; then
     rm -f "$BOT_AGENT_STUB_DIR/fail-restarts"
     printf '%s\n' "3"

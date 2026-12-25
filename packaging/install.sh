@@ -1003,6 +1003,107 @@ sync_hostfiles_dropin() {
   say "daemon-reload"
 }
 
+# SELinux (docs/spec-selinux-start.md). Hiding the Docker socket makes
+# systemd mount over it, and SELinux refuses that mount, so the agent, the
+# helper and catalog programs fail with 226/NAMESPACE. This module allows
+# systemd that one mount and nothing on the socket itself. The optional
+# block does nothing while the policy has no container_var_run_t.
+SELINUX_MODULE=deploybot_agent
+SELINUX_FAIL=
+
+write_selinux_module() {
+  cat > "$1" <<'EOF'
+(optional deploybot_agent_container_sock
+    (allow init_t container_var_run_t (sock_file (mounton))))
+EOF
+}
+
+# selinux_mode prints enforcing, permissive, or none when SELinux is off.
+selinux_mode() {
+  _se_f=$(hostpath /sys/fs/selinux/enforce)
+  if [ ! -r "$_se_f" ]; then
+    printf '%s\n' none
+  elif [ "$(cat "$_se_f")" = "0" ]; then
+    printf '%s\n' permissive
+  else
+    printf '%s\n' enforcing
+  fi
+}
+
+selinux_rule_loaded() {
+  semodule -l 2>/dev/null | awk -v m="$SELINUX_MODULE" '$1==m{f=1} END{exit !f}'
+}
+
+# selinux_problem MESSAGE stops when SELinux is enforcing. The agent starts
+# without the rule when it is permissive, so that is only a warning.
+selinux_problem() {
+  if [ "$_se_mode" = "enforcing" ]; then
+    precheck_fail "SELinux is enforcing: $1"
+  fi
+  say "warning: SELinux is permissive: $1"
+}
+
+# load_selinux_rule [missing] loads the module on a host with SELinux on;
+# with "missing", only when it is not loaded. Call it before the first write.
+load_selinux_rule() {
+  _se_mode=$(selinux_mode)
+  if [ "$_se_mode" = "none" ]; then
+    return 0
+  fi
+  if ! command -v semodule >/dev/null 2>&1; then
+    selinux_problem "semodule is missing; install policycoreutils"
+    return 0
+  fi
+  if [ "${1:-}" = "missing" ] && selinux_rule_loaded; then
+    return 0
+  fi
+  if [ "$DRY" = "1" ]; then
+    say "dry-run: semodule -i ${SELINUX_MODULE}.cil"
+    return 0
+  fi
+  _se_dir=$(mktemp -d) || precheck_fail "mktemp failed"
+  _se_rc=0
+  # semodule names the module after the file.
+  write_selinux_module "$_se_dir/${SELINUX_MODULE}.cil" &&
+    semodule -i "$_se_dir/${SELINUX_MODULE}.cil" || _se_rc=$?
+  rm -rf "$_se_dir"
+  if [ "$_se_rc" != "0" ]; then
+    selinux_problem "could not load the rule ${SELINUX_MODULE}"
+    return 0
+  fi
+  say "selinux: loaded rule ${SELINUX_MODULE}"
+}
+
+# report_selinux is the check line on a host with SELinux on.
+report_selinux() {
+  _se_mode=$(selinux_mode)
+  if [ "$_se_mode" = "none" ]; then
+    return 0
+  fi
+  if ! command -v semodule >/dev/null 2>&1; then
+    say "selinux: ${_se_mode}; semodule: missing (install policycoreutils)"
+    if [ "$_se_mode" = "enforcing" ]; then
+      SELINUX_FAIL="SELinux is enforcing and semodule is missing"
+    fi
+  elif selinux_rule_loaded; then
+    say "selinux: ${_se_mode}; rule ${SELINUX_MODULE}: loaded"
+  else
+    say "selinux: ${_se_mode}; rule ${SELINUX_MODULE}: missing (install adds it)"
+  fi
+}
+
+remove_selinux_rule() {
+  if [ "$(selinux_mode)" = "none" ] || ! command -v semodule >/dev/null 2>&1 || ! selinux_rule_loaded; then
+    return 0
+  fi
+  if [ "$DRY" = "1" ]; then
+    say "dry-run: semodule -r ${SELINUX_MODULE}"
+    return 0
+  fi
+  semodule -r "$SELINUX_MODULE" || return 1
+  say "selinux: removed rule ${SELINUX_MODULE}"
+}
+
 # policy_check prints the bot-agent policy check output.
 # Returns 0 when the first line is valid.
 policy_check() {
@@ -1277,12 +1378,17 @@ do_check() {
     say "policy: not checked"
   fi
   report_hostfiles
+  report_selinux
   if [ -f "$ENV_DEST" ]; then
     say "kept: ${ENV_HOST}"
   fi
   report_enroll_state
   if [ -n "$DOCKER_FAIL" ]; then
     say "summary: check failed: ${DOCKER_FAIL}"
+    exit 1
+  fi
+  if [ -n "$SELINUX_FAIL" ]; then
+    say "summary: check failed: ${SELINUX_FAIL}"
     exit 1
   fi
   say "summary: check ok"
@@ -1816,12 +1922,14 @@ EOF
     if [ "$GEN_POLICY" = "1" ]; then
       say "kept: ${POLICY_HOST}"
     fi
+    load_selinux_rule missing
     sync_hostfiles_dropin
     say "already installed, nothing changed"
     say_next_enroll
     say "summary: already installed ${VER}"
     exit 0
   fi
+  load_selinux_rule
   if [ "$DRY" = "1" ]; then
     ensure_user
     prepare_dirs || fail "directories failed"
@@ -2411,6 +2519,7 @@ do_upgrade() {
   fi
   refuse_managed_symlinks
   if [ -n "$installed_ver" ] && [ "$installed_ver" = "$VER" ] && [ "$FORCE" != "1" ]; then
+    load_selinux_rule missing
     sync_hostfiles_dropin
     say "already at ${VER}, nothing changed"
     say "summary: already at ${VER}"
@@ -2433,6 +2542,7 @@ EOF
   if [ -z "$installed_ver" ]; then
     installed_ver=unknown
   fi
+  load_selinux_rule
   if [ "$DRY" = "1" ]; then
     say "dry-run: backup replaced files to <file>.prev"
     apply_managed
@@ -2805,6 +2915,10 @@ do_remove() {
     REMOVE_INCOMPLETE=1
   fi
   delete_managed_files
+  if ! remove_selinux_rule; then
+    say "semodule failed: -r ${SELINUX_MODULE}"
+    REMOVE_INCOMPLETE=1
+  fi
   if [ "$PURGE" = "1" ]; then
     purge_one /etc/bot-agent
     purge_one /var/lib/bot-agent
@@ -2897,6 +3011,23 @@ enroll_start_agent() {
   say "systemctl enable --now bot-agent.service"
   systemctl enable --now bot-agent.service || return 1
   return 0
+}
+
+# fail_if_agent_down ends enroll naming the service when it is not running,
+# so a service that cannot start is not reported as a silent server.
+# A restart loop reads as "activating".
+fail_if_agent_down() {
+  _st=$(systemctl is-active bot-agent.service 2>/dev/null || true)
+  if [ "$_st" = "active" ]; then
+    return 0
+  fi
+  _es_rc=$(systemctl show -p ExecMainStatus --value bot-agent.service 2>/dev/null) || _es_rc=
+  case "$_es_rc" in
+    ''|0|*[!0-9]*) _es_rc= ;;
+    226) _es_rc=" (226/NAMESPACE)" ;;
+    *) _es_rc=" (status ${_es_rc})" ;;
+  esac
+  fail "enroll failed: bot-agent.service did not start${_es_rc}; see: journalctl -u bot-agent.service"
 }
 
 # Trim spaces and tabs on $_trim. Matches strings.TrimSpace for those bytes.
@@ -3242,6 +3373,7 @@ do_enroll_approve() {
   fi
   if ! wait_enroll_state "$_stale_link"; then
     [ -z "$_bak" ] || rm -f "$_bak"
+    fail_if_agent_down
     fail "enroll failed: no answer from the server yet; check with: sudo install.sh check"
   fi
   case "$ES_STATUS" in
@@ -3345,6 +3477,7 @@ do_enroll() {
     run_socket_action enable || fail "enroll failed"
   fi
   if ! wait_enroll_persisted; then
+    fail_if_agent_down
     fail "enroll failed: credential not persisted"
   fi
   systemctl reset-failed bot-agent.service >/dev/null 2>&1 || true
