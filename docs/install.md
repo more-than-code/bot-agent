@@ -94,7 +94,7 @@ SUSE Linux Enterprise 16, Red Hat Enterprise Linux and its relatives turn SELinu
 - If `semodule` is missing or the module cannot be loaded while SELinux is enforcing, `install` and `upgrade` stop before they change anything. Install the package `policycoreutils`, then run the command again. With SELinux permissive this is only a warning.
 - Docker may be installed before or after the agent.
 - If you turn SELinux on after installing the agent, run `sudo ./install.sh install --runner` again.
-- `sudo semodule -l | grep deploybot_agent` shows the module. `install.sh remove` deletes it; `rollback` keeps it.
+- `sudo semodule -l | grep deploybot_agent` shows the module. `install.sh remove` deletes it, unless it leaves deployed programs on the host: they need it to start. `rollback` keeps it.
 
 A host without SELinux (Debian and Ubuntu as shipped) is not touched, and `check` prints no SELinux line.
 
@@ -472,7 +472,7 @@ sudo ./install.sh rollback
 
 A successful rollback prints `summary: rolled back` and the restored version.
 
-Remove stops the agent and the helper, and deletes their units and binaries. It keeps `/etc/bot-agent`. It leaves deployed units and containers in place. On an SELinux host it also removes the module `deploybot_agent`. It prints `revoke the host in the console` and `summary: removed`.
+Remove stops the agent and the helper, and deletes their units and binaries. It keeps `/etc/bot-agent`. It leaves deployed units and containers in place. On an SELinux host it also removes the module `deploybot_agent`, unless it left programs in place. It prints `revoke the host in the console` and `summary: removed`.
 
 ```bash
 sudo ./install.sh remove

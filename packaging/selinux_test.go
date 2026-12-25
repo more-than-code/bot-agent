@@ -92,7 +92,7 @@ func TestInstallerSELinuxLifecycle(t *testing.T) {
 		if err := os.Remove(module); err != nil {
 			t.Fatal(err)
 		}
-		if res = runBundle(t, bundle, rg, "", cmd, "--runner"); res.code != 0 {
+		if res = runBundle(t, bundle, rg, "", cmd, "--runner"); res.code != 0 || strings.Contains(res.stdout, "nothing changed") || !strings.Contains(res.stdout, ", SELinux rule added\n") {
 			res.fail(t, "", cmd+" rerun without the rule")
 		}
 		assertExists(t, module)
@@ -145,6 +145,28 @@ func TestInstallerSELinuxUpgradeRollback(t *testing.T) {
 		res.fail(t, "", "rollback")
 	}
 	assertExists(t, module)
+}
+
+// Programs that remove leaves on the host hide the Docker socket too, so
+// they need the rule at their next start.
+func TestInstallerSELinuxRemoveKeepsRuleForPrograms(t *testing.T) {
+	t.Parallel()
+	rg := newRig(t)
+	bundle := makeBundle(t, "0.2.0")
+	module := filepath.Join(setSELinux(t, rg, "1"), "deploybot_agent")
+	mustInstall(t, bundle, rg, writeOKConfig(t))
+	plantWorkloads(t, rg)
+	const left = "left in place: SELinux rule deploybot_agent (the programs left on this host need it; to delete it: semodule -r deploybot_agent)\n"
+	res := runBundle(t, bundle, rg, "", "remove")
+	if res.code != 0 || !strings.Contains(res.stdout, "left in place: deploybot-demo-web.service\n") || !strings.Contains(res.stdout, left) {
+		res.fail(t, "", "remove")
+	}
+	assertExists(t, module)
+	res = runBundle(t, bundle, rg, "", "remove", "--remove-workloads")
+	if res.code != 0 || strings.Contains(res.stdout, left) {
+		res.fail(t, "", "remove --remove-workloads")
+	}
+	assertGone(t, module)
 }
 
 // Without a usable semodule an enforcing host is refused before any write;

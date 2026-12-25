@@ -1,6 +1,6 @@
 # Spec: the agent starts on SELinux hosts with Docker
 
-Rev 1, 2026-12-25. DD gx0b (DEF-20261225-agent-does-not-start-on-selinux-hosts-wi-gx0b). Tier 3: the installer adds a rule to the host's SELinux policy. One bot-agent PR. No agent-protocol, api-v1, `runner.toml` or unit file change. **Status: approved by Joe on 2026-12-25 (decision card, "Approve the rule as written").**
+Rev 2, 2026-12-25 (section 3 item 6, after review). DD gx0b (DEF-20261225-agent-does-not-start-on-selinux-hosts-wi-gx0b). Tier 3: the installer adds a rule to the host's SELinux policy. One bot-agent PR. No agent-protocol, api-v1, `runner.toml` or unit file change. **Status: approved by Joe on 2026-12-25 (decision card, "Approve the rule as written").**
 
 ## 1. Problem
 
@@ -46,7 +46,7 @@ On an SELinux host, a clean install starts the agent, the helper and catalog pro
 3. **When it can't be loaded.** With SELinux enforcing, a missing `semodule` or a failed load stops `install` and `upgrade` with a message that names the cause, before any file changes. With SELinux permissive it is a warning, because the agent starts anyway.
 4. **SELinux off or absent** (Debian and Ubuntu as shipped): nothing runs and nothing is printed. After turning SELinux on later, run `install.sh install` or `upgrade` again.
 5. **`check`** changes nothing and prints one line on an SELinux host: `selinux: enforcing; rule deploybot_agent: loaded`, or `missing (install adds it)`. It fails when SELinux is enforcing and `semodule` is missing.
-6. **`remove`** deletes the module. **`rollback`** leaves it: the older version needs it too.
+6. **`remove`** deletes the module, unless it leaves deployed programs on the host (`remove` without `--remove-workloads`). Those programs hide the socket too and would fail at their next start, so the module stays and `remove` prints how to delete it. Rev 1 deleted it always. **`rollback`** leaves it: the older version needs it too.
 7. **Enrol's message.** When the wait ends and `bot-agent.service` is not running, both enrol paths say `enroll failed: bot-agent.service did not start (226/NAMESPACE); see: journalctl -u bot-agent.service`, with the status systemd reports. The server message stays for an agent that is running.
 8. **Docs:** `docs/install.md` (what the rule is, how to see and remove it), `docs/design.md`, and the release notes.
 
@@ -78,7 +78,7 @@ Two other ideas do not work. Hiding all of `/run` from the agent also hides the 
 | `install.sh check` | no SELinux line | one line on SELinux hosts; exit 1 when enforcing without `semodule` |
 | `install.sh install`, `upgrade` | pass, then the agent fails to start | load the rule, or stop before changing files |
 | `install.sh enroll` | "no answer from the server yet" | names the service when it is not running |
-| `install.sh remove` | | also removes the module |
+| `install.sh remove` | | also removes the module, unless programs stay on the host |
 | Hosts without SELinux | | no change |
 
 ## 7. Tests

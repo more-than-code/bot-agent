@@ -1010,6 +1010,10 @@ sync_hostfiles_dropin() {
 # block does nothing while the policy has no container_var_run_t.
 SELINUX_MODULE=deploybot_agent
 SELINUX_FAIL=
+# What an "already installed" run says it changed.
+ALREADY_NOTE="nothing changed"
+# 1 when remove leaves program units, which need the rule to start.
+PROGRAMS_LEFT=0
 
 write_selinux_module() {
   cat > "$1" <<'EOF'
@@ -1072,6 +1076,7 @@ load_selinux_rule() {
     return 0
   fi
   say "selinux: loaded rule ${SELINUX_MODULE}"
+  ALREADY_NOTE="SELinux rule added"
 }
 
 # report_selinux is the check line on a host with SELinux on.
@@ -1094,6 +1099,10 @@ report_selinux() {
 
 remove_selinux_rule() {
   if [ "$(selinux_mode)" = "none" ] || ! command -v semodule >/dev/null 2>&1 || ! selinux_rule_loaded; then
+    return 0
+  fi
+  if [ "$PROGRAMS_LEFT" = "1" ]; then
+    say "left in place: SELinux rule ${SELINUX_MODULE} (the programs left on this host need it; to delete it: semodule -r ${SELINUX_MODULE})"
     return 0
   fi
   if [ "$DRY" = "1" ]; then
@@ -1924,7 +1933,7 @@ EOF
     fi
     load_selinux_rule missing
     sync_hostfiles_dropin
-    say "already installed, nothing changed"
+    say "already installed, ${ALREADY_NOTE}"
     say_next_enroll
     say "summary: already installed ${VER}"
     exit 0
@@ -2521,7 +2530,7 @@ do_upgrade() {
   if [ -n "$installed_ver" ] && [ "$installed_ver" = "$VER" ] && [ "$FORCE" != "1" ]; then
     load_selinux_rule missing
     sync_hostfiles_dropin
-    say "already at ${VER}, nothing changed"
+    say "already at ${VER}, ${ALREADY_NOTE}"
     say "summary: already at ${VER}"
     exit 0
   fi
@@ -2700,6 +2709,7 @@ remove_owned_units() {
     _base=$(basename "$_f")
     if [ "$REMOVE_WL" != "1" ]; then
       say "left in place: ${_base}"
+      PROGRAMS_LEFT=1
       continue
     fi
     if [ "$DRY" = "1" ]; then
