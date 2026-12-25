@@ -252,6 +252,7 @@ func TestParseMountInfoBtrfsSubvolumes(t *testing.T) {
 	// of one btrfs device, so no mount has the root field "/", and that kernel
 	// gives each one its own major:minor. A bind of a directory inside a
 	// subvolume keeps that subvolume in subvol=, so its root field differs.
+	// The sdc1 lines share one major:minor, as other kernels report it.
 	const data = "" +
 		"22 1 0:21 / /sys/firmware/efi/efivars rw - efivarfs efivarfs rw\n" +
 		"23 1 0:22 / /sys/fs/selinux rw - selinuxfs selinuxfs rw\n" +
@@ -263,6 +264,7 @@ func TestParseMountInfoBtrfsSubvolumes(t *testing.T) {
 		"33 1 8:2 / /boot/efi rw shared:4 - vfat /dev/sda2 rw\n" +
 		"40 1 0:40 /@data/in /srv/in rw - btrfs /dev/sdb1 rw,subvolid=256,subvol=/@data\n" +
 		"41 1 0:41 /my\\040data,1 /mnt/data rw - btrfs /dev/sdc1 rw,subvolid=256,subvol=/my\\040data,1\n" +
+		"43 1 0:41 /logs /mnt/data-logs rw - btrfs /dev/sdc1 rw,subvolid=257,subvol=/logs\n" +
 		"42 1 0:41 /my\\040data,1/x /x rw - btrfs /dev/sdc1 rw,subvolid=256,subvol=/my\\040data,1\n"
 	mounts, err := ParseMountInfo(data)
 	if err != nil {
