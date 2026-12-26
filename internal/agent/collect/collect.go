@@ -30,6 +30,8 @@ type Roots struct {
 	Proc   string
 	Sys    string
 	Passwd string
+	// Root holds etc/os-release and usr/lib/os-release.
+	Root string
 }
 
 // Collector holds the previous CPU sample so the next call can emit deltas.
@@ -57,6 +59,9 @@ func New(roots Roots, stat StatFS) *Collector {
 	}
 	if roots.Passwd == "" {
 		roots.Passwd = "/etc/passwd"
+	}
+	if roots.Root == "" {
+		roots.Root = "/"
 	}
 	return &Collector{roots: roots, statfs: stat, prevProc: map[int]uint64{}}
 }
