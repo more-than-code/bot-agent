@@ -6,12 +6,9 @@ import (
 	"errors"
 	"io"
 	"log"
-	"os"
 	"os/exec"
 	"path/filepath"
-	"time"
 
-	"github.com/more-than-code/bot-agent/internal/agent/hostfiles"
 	"github.com/more-than-code/bot-agent/internal/agent/policy"
 )
 
@@ -77,36 +74,26 @@ func (w *capWriter) Write(p []byte) (int, error) {
 	return n, nil
 }
 
-// runUnitAt runs bin (production: /usr/bin/systemd-run) with args
-// (agent-protocol v1.18 host files). stdin is handed over as a file
-// descriptor, which --pipe passes on to the transient unit; nil is
-// /dev/null. stdout is discarded. At most MaxStderr+1 bytes of stderr are
-// kept, so the caller can tell an oversized stderr from one line. The
-// environment is fixed. WaitDelay stops a child that keeps the stderr pipe
-// open from holding Wait after a kill. A kill, a signal or the context
+// runUnitAt runs bin (production: /usr/bin/systemd-run) with args. Its own
+// input and output are /dev/null: a unit that needs either names a file in
+// its properties, because SELinux refuses file descriptors handed over
+// D-Bus (--pipe). The environment is fixed. A kill, a signal or the context
 // ending is -1 with an error.
-func runUnitAt(bin string) func(context.Context, []string, *os.File) (int, []byte, error) {
-	return func(ctx context.Context, args []string, stdin *os.File) (int, []byte, error) {
+func runUnitAt(bin string) func(context.Context, []string) (int, error) {
+	return func(ctx context.Context, args []string) (int, error) {
 		if !filepath.IsAbs(bin) {
-			return -1, nil, errors.New("bin")
+			return -1, errors.New("bin")
 		}
 		cmd := exec.CommandContext(ctx, bin, args...)
 		cmd.Env = []string{"LANG=C", "PATH=/usr/bin:/bin"}
-		if stdin != nil {
-			cmd.Stdin = stdin
-		}
-		cmd.Stdout = io.Discard
-		var stderr bytes.Buffer
-		cmd.Stderr = &capWriter{buf: &stderr, max: hostfiles.MaxStderr + 1}
-		cmd.WaitDelay = 2 * time.Second
 		err := cmd.Run()
 		if err == nil {
-			return 0, stderr.Bytes(), nil
+			return 0, nil
 		}
 		var ee *exec.ExitError
 		if errors.As(err, &ee) && ctx.Err() == nil && ee.ExitCode() >= 0 {
-			return ee.ExitCode(), stderr.Bytes(), nil
+			return ee.ExitCode(), nil
 		}
-		return -1, stderr.Bytes(), err
+		return -1, err
 	}
 }

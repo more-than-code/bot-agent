@@ -189,16 +189,17 @@ func TestHostFileCancelAfterSwapStillRollsBack(t *testing.T) {
 	healths := 0
 	var healthCtxErr error
 	runUnit := e.sys.RunUnit
-	e.sys.RunUnit = func(c context.Context, args []string, stdin *os.File) (int, []byte, error) {
+	e.sys.RunUnit = func(c context.Context, args []string) (int, error) {
 		if strings.Contains(strings.Join(args, " "), "--wait 30s") {
 			healths++
 			if healths == 1 {
 				cancel()
 				healthCtxErr = c.Err()
-				return 3, []byte("not_connected\n"), nil
+				_, errPath := unitStdio(t, args)
+				return 3, appendFile(errPath, "not_connected\n")
 			}
 		}
-		return runUnit(c, args, stdin)
+		return runUnit(c, args)
 	}
 	r := decodeApply(t, e.applyCtx(ctx, "dd-policy", newPolicy, ""))
 	if r.Outcome != hostfiles.OutcomeRolledBack || r.Reason != hostfiles.ReasonNotConnected {
@@ -713,7 +714,7 @@ func TestHostFileHealthWindowAfterRestart(t *testing.T) {
 	var budget string
 	var deadline time.Duration
 	runUnit := e.sys.RunUnit
-	e.sys.RunUnit = func(ctx context.Context, args []string, stdin *os.File) (int, []byte, error) {
+	e.sys.RunUnit = func(ctx context.Context, args []string) (int, error) {
 		if strings.Contains(strings.Join(args, " "), "--wait 30s") {
 			for _, a := range args {
 				if strings.HasPrefix(a, "RuntimeMaxSec=") {
@@ -724,7 +725,7 @@ func TestHostFileHealthWindowAfterRestart(t *testing.T) {
 				deadline = time.Until(dl)
 			}
 		}
-		return runUnit(ctx, args, stdin)
+		return runUnit(ctx, args)
 	}
 	if r := e.apply("dd-policy", newPolicy, ""); r.Outcome != hostfiles.OutcomeSucceeded {
 		t.Fatalf("%+v", r)
@@ -734,15 +735,26 @@ func TestHostFileHealthWindowAfterRestart(t *testing.T) {
 	}
 }
 
-// T2: the real runUnit against a stub systemd-run in the test's temp dir.
-func TestRunUnitRealExec(t *testing.T) {
+// T2: runHostCmd with the real exec against a stub systemd-run that opens
+// the unit's input and error files by path, as systemd does.
+func TestRunHostCmdRealExec(t *testing.T) {
 	dir := t.TempDir()
 	stub := filepath.Join(dir, "systemd-run")
 	script := `#!/bin/sh
 : > "` + dir + `/argv"
 for a in "$@"; do printf '%s\n' "$a" >> "` + dir + `/argv"; done
-while [ "$#" -gt 0 ] && [ "$1" != "--" ]; do shift; done
+echo "from systemd-run itself" >&2
+in=/dev/null
+while [ "$#" -gt 0 ] && [ "$1" != "--" ]; do
+  case "$1" in
+    StandardInput=file:*) in=${1#StandardInput=file:} ;;
+    StandardError=file:*) err=${1#StandardError=file:} ;;
+  esac
+  shift
+done
 shift
+[ -f "$err" ] || exit 209
+exec < "$in" 2>> "$err"
 case "$2" in
   exit) printf '%s\n' "line" >&2; exit "$3" ;;
   noise) i=0; while [ $i -lt 64 ]; do printf '%s' "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" >&2; i=$((i+1)); done; exit 2 ;;
@@ -755,28 +767,47 @@ exit 9
 	if err := os.WriteFile(stub, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	run := runUnitAt(stub)
-	hf := policy.HostFile{Name: "dd-policy", RunAs: policy.Account{UID: 1500, GID: 1501}}
-	call := func(ctx context.Context, stdin *os.File, argv ...string) (int, []byte, error, []string) {
-		args, err := hostRunArgs(hf, 15*time.Second, argv)
-		if err != nil {
+	sys := Sys{Root: dir, RunUnit: runUnitAt(stub), execFS: hfExecFS{exes: map[string]bool{"/x": true}}}
+	if err := ensureRuntime(sys.Root); err != nil {
+		t.Fatal(err)
+	}
+	run := filepath.Join(dir, "run", "bot-agent")
+	left := "hostfile-err-dd-policy-0123456789abcdef"
+	other := "hostfile-err-dd-policy-b-0123456789abcdef" // another host file's, maybe running
+	for _, n := range []string{left, other} {
+		if err := os.WriteFile(filepath.Join(run, n), []byte("old"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		code, stderr, err := run(ctx, args, stdin)
-		b, _ := os.ReadFile(filepath.Join(dir, "argv"))
-		got := strings.Split(strings.TrimSuffix(string(b), "\n"), "\n")
-		if strings.Join(got, "\x00") != strings.Join(args, "\x00") {
-			t.Fatalf("argv\n%v\nwant\n%v", got, args)
+	}
+	hf := policy.HostFile{Name: "dd-policy", RunAs: policy.Account{UID: 1500, GID: 1501}}
+	call := func(ctx context.Context, stdin string, argv ...string) (int, []byte, error) {
+		t.Helper()
+		code, stderr, err := runHostCmd(ctx, sys, argv, hf, stdin, 15*time.Second, 0)
+		entries, rerr := os.ReadDir(run)
+		if rerr != nil {
+			t.Fatal(rerr)
 		}
-		return code, stderr, err, args
+		for _, e := range entries {
+			if strings.HasPrefix(e.Name(), "hostfile-err-") && e.Name() != other {
+				t.Fatalf("left behind: %s", e.Name())
+			}
+		}
+		if _, err := os.Stat(filepath.Join(run, other)); err != nil {
+			t.Fatalf("another host file's error file is gone: %v", err)
+		}
+		return code, stderr, err
 	}
 	for _, n := range []string{"0", "2", "3", "4", "5"} {
-		code, stderr, err, _ := call(context.Background(), nil, "/x", "exit", n)
+		code, stderr, err := call(context.Background(), "", "/x", "exit", n)
 		if err != nil || string(stderr) != "line\n" || code != int(n[0]-'0') {
 			t.Fatalf("exit %s: %d %q %v", n, code, stderr, err)
 		}
 	}
-	code, stderr, err, _ := call(context.Background(), nil, "/x", "noise")
+	b, _ := os.ReadFile(filepath.Join(dir, "argv"))
+	if got := strings.Split(string(b), "\n"); len(got) < 4 || strings.Join(got[len(got)-5:], " ") != "-- /x exit 5 " {
+		t.Fatalf("argv %q", got)
+	}
+	code, stderr, err := call(context.Background(), "", "/x", "noise")
 	if err != nil || code != 2 || len(stderr) != hostfiles.MaxStderr+1 {
 		t.Fatalf("noise %d %d %v", code, len(stderr), err)
 	}
@@ -785,28 +816,52 @@ exit 9
 	if err := os.WriteFile(in, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	f, err := os.Open(in)
-	if err != nil {
-		t.Fatal(err)
-	}
-	code, _, err, _ = call(context.Background(), f, "/x", "stdin")
-	f.Close()
+	code, _, err = call(context.Background(), in, "/x", "stdin")
 	if b, _ := os.ReadFile(filepath.Join(dir, "stdin")); err != nil || code != 0 || string(b) != content {
 		t.Fatalf("stdin %d %v %d bytes", code, err, len(b))
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	start := time.Now()
-	code, _, err, _ = call(ctx, nil, "/x", "sleep")
+	code, _, err = call(ctx, "", "/x", "sleep")
 	cancel()
 	if code != -1 || err == nil || time.Since(start) > 4*time.Second {
 		t.Fatalf("timeout %d %v %v", code, err, time.Since(start))
 	}
-	code, _, err, _ = call(context.Background(), nil, "/x", "signal")
+	code, _, err = call(context.Background(), "", "/x", "signal")
 	if code != -1 || err == nil {
 		t.Fatalf("signal %d %v", code, err)
 	}
-	if c, _, err := runUnitAt("systemd-run")(context.Background(), nil, nil); c != -1 || err == nil {
+	sys.RunUnit = runUnitAt(filepath.Join(dir, "missing"))
+	if c, _, err := call(context.Background(), "", "/x", "exit", "0"); c != -1 || err == nil {
+		t.Fatal("a missing systemd-run gave an exit status")
+	}
+	if c, err := runUnitAt("systemd-run")(context.Background(), nil); c != -1 || err == nil {
 		t.Fatal("relative bin ran")
+	}
+}
+
+// Without an error file the check does not run and the target stays.
+func TestHostFileNoErrFile(t *testing.T) {
+	e := newHFEnv(t)
+	_, err := hostErrFile(e.sys, "dd-policy", "0123456789abcdef")
+	if err == nil {
+		t.Fatal("made an error file without /run/bot-agent")
+	}
+	if err := ensureRuntime(e.root); err != nil {
+		t.Fatal(err)
+	}
+	f, err := hostErrFile(e.sys, "dd-policy", "0123456789abcdef")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if fi, err := f.Stat(); err != nil || fi.Mode() != 0o600 {
+		t.Fatalf("mode %v %v", fi.Mode(), err)
+	}
+	hf := policy.HostFile{Name: "dd-policy"}
+	e.sys.Root = filepath.Join(e.root, "missing")
+	if c, _, err := runHostCmd(context.Background(), e.sys, []string{"/usr/bin/plaincheck"}, hf, "", time.Second, 0); c != -1 || err == nil || len(e.units) != 0 {
+		t.Fatalf("ran without an error file: %d %v %d", c, err, len(e.units))
 	}
 }
 

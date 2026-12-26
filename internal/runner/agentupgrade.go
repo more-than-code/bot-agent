@@ -192,7 +192,7 @@ func doUpgradeStart(ctx context.Context, in []byte, sys Sys) []byte {
 	if sys.RunUnit == nil {
 		return refuse(sys, programs.ReasonIO)
 	}
-	code, _, err := sys.RunUnit(ctx, UpgradeUnitArgs(req.Version), nil)
+	code, err := sys.RunUnit(ctx, UpgradeUnitArgs(req.Version))
 	if err != nil || code != 0 {
 		sys.logf("bot-agent-runner: agent_upgrade systemd-run failed")
 		return refuse(sys, programs.ReasonIO)

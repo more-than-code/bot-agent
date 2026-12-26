@@ -175,15 +175,6 @@ func (t *hostTarget) writeCandidate(data []byte, gid int) error {
 	return syscall.Fsync(fd)
 }
 
-// openCandidate is the check command's stdin.
-func (t *hostTarget) openCandidate() (*os.File, error) {
-	fd, err := openat(t.dirfd, t.candidate(), syscall.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0)
-	if err != nil {
-		return nil, err
-	}
-	return os.NewFile(uintptr(fd), t.candidate()), nil
-}
-
 // removeCandidate unlinks the candidate name. A missing one is fine; a
 // directory there is refused (unlinkat without AT_REMOVEDIR fails on it).
 func (t *hostTarget) removeCandidate() error {
@@ -214,6 +205,26 @@ func (t *hostTarget) candidateKind() (exists, isDirectory bool, err error) {
 		return false, false, err
 	}
 	return true, isDir(st), nil
+}
+
+// hostErrFile creates the empty file systemd writes one command's stderr
+// to: hostfile-err-<name>-<id> in /run/bot-agent, root 0600. The directory
+// is root 0700, so nobody else can replace the name before systemd opens
+// it. The unit lock is held, so an older file of the same name is a
+// leftover of a killed helper and is removed.
+func hostErrFile(sys Sys, name, id string) (*os.File, error) {
+	dir := joinRoot(sys.Root, filepath.Join("run", "bot-agent"))
+	prefix := "hostfile-err-" + name + "-"
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	for _, e := range entries {
+		if rest, ok := strings.CutPrefix(e.Name(), prefix); ok && runIDRE.MatchString(rest) {
+			_ = os.Remove(filepath.Join(dir, e.Name()))
+		}
+	}
+	return os.OpenFile(filepath.Join(dir, prefix+id), os.O_RDWR|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, 0o600)
 }
 
 // hostStateDir is /var/lib/bot-agent-runner/host-files, root 0700.
