@@ -7,7 +7,7 @@ By default the agent prepares each command and the user runs it on the host. The
 ## Before you start
 
 - The user needs an organization and a project in the Deploybot console. If the user is an org owner or admin, you can propose a new project with the MCP tool `propose_setup`, and they approve it in the console. Do not propose access for a host that is not enrolled yet: an org owner or admin chooses its project access when they approve the host in the console (step 6).
-- The host: Linux with systemd, `x86_64` or `aarch64`, Debian family, and root (sudo). Docker Engine 20.10 or later if it will run catalog images.
+- The host: Linux with systemd, `x86_64` or `aarch64`, and root (sudo). The exact systems and versions tested are in [Tested systems](https://github.com/more-than-code/bot-agent/blob/main/docs/tested-systems.md); if the host is not one of them, tell the user it has not been tested before you start. Docker Engine 20.10 or later if it will run catalog images.
 - A terminal on the host for the user: their own SSH session (`ssh -t <host>`), the host's console, or their cloud provider's browser terminal. Deploybot has no access to a host before it is enrolled.
 
 ## Who runs the commands

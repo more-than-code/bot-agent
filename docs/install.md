@@ -8,7 +8,7 @@ The installer copies files only from the bundle. It does not download anything. 
 
 ## What you need
 
-- A Linux host with systemd, and root on that host. `uname -m` must print `x86_64` or `aarch64`. The installer calls these `amd64` and `arm64`. It is written for a Debian-family host.
+- A Linux host with systemd, and root on that host. `uname -m` must print `x86_64` or `aarch64`. The installer calls these `amd64` and `arm64`. [Tested systems](tested-systems.md) lists the exact systems and versions it was tested on: SUSE Linux Enterprise Server, AlmaLinux, Ubuntu and Debian, on `x86_64`.
 - A terminal on the host. From your own machine, `ssh -t <host>` gives you one, so sudo can ask for your password.
 - Docker on the host, if it will run catalog images or the edge: Docker Engine 20.10 or later (API 1.41). Shared networks need Docker 25 or later (API 1.44). The agent uses the newest API version both sides speak, up to 1.47. A host that runs programs only does not need Docker.
 - An organization and a project in the console. The host joins your organization; each project then gets `metrics` or `deploy` access to it from an org owner or admin. These are set in the console. An org owner or admin's AI agent can also propose a new project, or a project's access to a host that is already enrolled, with the MCP tool `propose_setup`; they approve it in the console. Approving a new host is done in the console only.
