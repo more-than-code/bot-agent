@@ -1,6 +1,6 @@
 # Spec: the edge and mounted files work on SELinux hosts
 
-Rev 1, 2026-12-26. DD 1o0t (DEF-20261226-edge-never-starts-on-selinux-hosts-suse-1o0t). Tier 3: the root helper sets an SELinux label on files it owns. One bot-agent PR. No agent-protocol, api-v1, `runner.toml`, installer, unit file or SELinux rule change. **Status: waiting for Joe's approval.**
+Rev 1, 2026-12-26. DD 1o0t (DEF-20261226-edge-never-starts-on-selinux-hosts-suse-1o0t). Tier 3: the root helper sets an SELinux label on files it owns. One bot-agent PR. No agent-protocol, api-v1, `runner.toml`, installer, unit file or SELinux rule change. **Status: approved by Joe on 2026-12-26 (decision card, "Approve, and unblock the demo now").**
 
 ## 1. Problem
 
@@ -29,7 +29,7 @@ With SELinux enforcing, the edge starts, reloads and restarts, and a container r
    - each file the helper writes for a mount: the edge's `config.json` and every `files/<slot>/<name>`.
 
    It uses the open file descriptor, never a path, and before the file is moved into place.
-2. **When the label can't be set.** The helper logs one line and carries on. On a host whose policy has no such label, containers are not confined, and the mount works without it. Where it is needed, Caddy or the program reports the error it reports today.
+2. **When the label can't be set.** The helper logs one line per request and carries on. On a host whose policy has no such label, containers are not confined, and the mount works without it. Where it is needed, Caddy or the program reports the error it reports today.
 3. **Nothing else changes:** the create body Docker gets, the paths, owners, modes, and the checks before each use.
 
 ## 4. Decision
@@ -64,7 +64,15 @@ With SELinux enforcing, the edge starts, reloads and restarts, and a container r
 - On real SELinux machines, before the PR merges: edge apply, reload, `unchanged`, status, container restart, apply after the labels were reset; a job that reads a mounted file; no new denial. AlmaLinux 10.3, with Docker's SELinux support on and off.
 - SUSE Linux Enterprise 16.0: the demo host itself, after the release. It uses the same container policy package, and openSUSE's images are not reachable from a cloud session.
 
-**Already tried** with a trial build on the AlmaLinux machine: all of the above passed with no new denial, except Docker with SELinux support off and a failed label, which are not tried yet.
+**Results, 2026-12-26,** on an AlmaLinux 10.3 virtual machine (x86_64, Docker 29.10.2), calling the root helper as the agent does:
+
+| Machine | Released 0.2.26 | This change |
+|---|---|---|
+| SELinux enforcing, Docker's SELinux support on | edge refused, mounted file unreadable | edge starts, a web address answers, reload, `unchanged`, status, container restart, apply after a label reset, mounted file read; no new denial |
+| SELinux enforcing, Docker's SELinux support off | not run | edge starts and reloads, mounted file read; no new denial |
+| SELinux off in the kernel | works | works the same, with the same Docker settings; no label is set |
+
+On SUSE Linux Enterprise 16.0 (the demo host, 0.2.26) the same label, set by hand on the edge directory, made the edge start and its web address answer. The change itself has not run there yet. A label the kernel refuses is covered by a unit test only.
 
 Gates: the ones the path map selects (`internal/runner` selects every check), as a non-root user.
 
@@ -76,4 +84,5 @@ A normal bot-agent release, no order with the server. After the upgrade the next
 
 ## 9. Not in this spec
 
+- A private label per container, so that SELinux also separates one container's mounted files from another's.
 - A rule in the installer that makes the labels survive a full relabel (`semanage fcontext`). It needs a package that is not on every host; add it if this happens in practice.

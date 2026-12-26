@@ -80,3 +80,21 @@ func fstatat(dirfd int, path string, st *syscall.Stat_t, flags int) error {
 	}
 	return nil
 }
+
+// fsetLabel sets the SELinux label of an open file or directory.
+func fsetLabel(fd int, label string) error {
+	name, err := syscall.BytePtrFromString("security.selinux")
+	if err != nil {
+		return err
+	}
+	// The kernel's own labels end in a NUL.
+	val, err := syscall.ByteSliceFromString(label)
+	if err != nil {
+		return err
+	}
+	_, _, e1 := syscall.Syscall6(syscall.SYS_FSETXATTR, uintptr(fd), uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(&val[0])), uintptr(len(val)), 0, 0)
+	if e1 != 0 {
+		return e1
+	}
+	return nil
+}
