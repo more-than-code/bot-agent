@@ -24,6 +24,7 @@ Release gates, run by Main Dev on `git archive` of the version commit: `go test 
 
 Releases (`docs/spec-release-workflow.md`): a release thread's version commit sets `internal/agent/protocol.AgentVersion` and adds `release-notes/vX.Y.Z.md` (the release text). When it merges into `main`, `.github/workflows/release.yml` runs the release gates, builds the bundle twice with `scripts/release-bundle.sh`, waits for Joe's approval in the `release` environment, signs `SHA256SUMS` with the CI release key in AWS KMS (GitHub OIDC; no signing secret in GitHub), tags the commit and publishes the release. The keys hosts trust are `internal/release.PublicKeys` (Joe's offline recovery key and the CI key); changing that list is Tier 3.
 
+- Upgrading the agent on hosts after a release: a host that runs a protected project (api-v1 v1.103) refuses `upgrade_agent` until its owner unlocks that project. The session asks with `request_unlock` (reason "Release vX.Y.Z") and posts the link and the code; the owner approves with a passkey, for 30 minutes.
 - Sessions never read the signing keys, never approve a pending deployment, never use AWS credentials for the signing account, and never change environments, environment secrets or variables, rulesets, repository settings, or the KMS key and IAM role. A change to `.github/workflows/`, `scripts/release-bundle.sh`, `cmd/release-sign` or `internal/release` is Tier 3 and goes through a reviewed PR.
 
 A change to `runner.toml` is Tier 3, like the agent protocol, the installer and the root helper.
