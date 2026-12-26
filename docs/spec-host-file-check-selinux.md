@@ -17,7 +17,7 @@ The input file goes the same way. SELinux checks that one by the file's label, s
 
 ## 2. Goal
 
-A host config file can be applied with SELinux enforcing, with the same results, limits and sandbox as on other hosts. Nothing changes for hosts without SELinux.
+A host config file can be applied with SELinux enforcing, with the same results, limits and sandbox as on other hosts. Hosts without SELinux run the commands the new way too, with the same results; the one difference is the 16 MB limit in section 3.
 
 ## 3. Changes (`internal/runner`)
 
@@ -63,7 +63,7 @@ If the helper is killed during a command, the error file (at most 16 MB, usually
 |---|---|---|
 | `host_file_apply` request, result, reasons | | no change |
 | Check, idle and health commands | error output is a pipe; no file size limit | error output is a regular file; no file over 16 MB |
-| Hosts without SELinux | | same results |
+| Hosts without SELinux | | same results, plus the 16 MB limit |
 
 ## 7. Tests
 
