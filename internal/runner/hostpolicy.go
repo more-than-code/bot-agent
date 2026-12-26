@@ -136,7 +136,7 @@ func handleHostPolicy(ctx context.Context, in []byte, sys Sys) []byte {
 		return refuse(sys, programs.ReasonIO)
 	}
 	newHash := sha256Hex(next)
-	code, _, err := sys.RunUnit(ctx, PolicyUnitArgs(req.BaseHash, newHash), nil)
+	code, err := sys.RunUnit(ctx, PolicyUnitArgs(req.BaseHash, newHash))
 	if err != nil || code != 0 {
 		sys.logf("bot-agent-runner: host_policy_apply systemd-run failed")
 		return refuse(sys, programs.ReasonIO)
@@ -192,7 +192,7 @@ func startPolicyRecovery(ctx context.Context, sys Sys) {
 	if err != nil || active {
 		return
 	}
-	code, _, err := sys.RunUnit(ctx, PolicyRecoverArgs(), nil)
+	code, err := sys.RunUnit(ctx, PolicyRecoverArgs())
 	if err != nil || code != 0 {
 		sys.logf("bot-agent-runner: policy-run recover systemd-run failed")
 		return

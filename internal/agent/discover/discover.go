@@ -24,8 +24,12 @@ type Result struct {
 	// this pass, keyed by the discovered name. It is not a wire field.
 	// Values are healthy, unhealthy, or starting. A null health is absent.
 	ContainerHealth map[string]string
-	byPID           map[int]string
-	byUnit          map[string]string
+	// Activity is this pass's listener_activity (v1.37).
+	Activity []protocol.ListenerActivity
+	byPID    map[int]string
+	byUnit   map[string]string
+	// rootPorts are root's listeners no process was found for.
+	rootPorts map[int]bool
 }
 
 // ServiceFor returns the discovered service name for pid, or for any
@@ -333,7 +337,7 @@ type group struct {
 }
 
 func build(listeners []listener, owners map[uint64]int, procRoot, passwd string) Result {
-	res := Result{byPID: map[int]string{}, byUnit: map[string]string{}}
+	res := Result{byPID: map[int]string{}, byUnit: map[string]string{}, rootPorts: map[int]bool{}}
 	groups := map[string]*group{}
 	var order []string
 	for i := range listeners {
@@ -346,6 +350,9 @@ func build(listeners []listener, owners map[uint64]int, procRoot, passwd string)
 	for _, ln := range listeners {
 		if !ln.known {
 			res.Unmapped++
+			if ln.uid == "0" {
+				res.rootPorts[ln.port] = true
+			}
 			key := "u:" + strconv.Itoa(ln.port)
 			g := groups[key]
 			if g == nil {
@@ -554,9 +561,11 @@ func ParseCgroup(text string) (unit, scope string, ok bool) {
 	return "", scope, false
 }
 
-// cgroupPath returns the v2 path of /proc/<pid>/cgroup, else the first one.
+// cgroupPath returns the path systemd put the process in: the v2 path, else
+// (cgroup v1, where the v2 line is missing or "/") the name=systemd one, else
+// the first one.
 func cgroupPath(text string) string {
-	var v2, fallback string
+	var v2, v1, fallback string
 	for _, line := range strings.Split(text, "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" {
@@ -569,14 +578,22 @@ func cgroupPath(text string) string {
 		if parts[0] == "0" && v2 == "" {
 			v2 = parts[2]
 		}
+		if parts[1] == "name=systemd" && v1 == "" {
+			v1 = parts[2]
+		}
 		if fallback == "" {
 			fallback = parts[2]
 		}
 	}
-	if v2 == "" {
-		return fallback
+	switch {
+	case v2 != "" && v2 != "/":
+		return v2
+	case v1 != "":
+		return v1
+	case v2 != "":
+		return v2
 	}
-	return v2
+	return fallback
 }
 
 func readComm(procRoot string, pid int) string {

@@ -73,6 +73,9 @@ func ValidateAgent(raw []byte) error {
 		if err := dec.Decode(&f); err != nil {
 			return err
 		}
+		if err := checkActivity(f.ListenerActivity); err != nil {
+			return err
+		}
 		return checkDiscovered(f.Services)
 	case "task_reject":
 		var f TaskReject
@@ -348,6 +351,25 @@ func checkCaps(f Hello) error {
 	}
 	if f.Programs != nil && f.Programs.Enabled && !with {
 		return fmt.Errorf("programs enabled")
+	}
+	return nil
+}
+
+func checkActivity(list []ListenerActivity) error {
+	last := 0
+	for _, a := range list {
+		if a.Port <= last || a.Port > 65535 {
+			return fmt.Errorf("activity port %d", a.Port)
+		}
+		last = a.Port
+		looked := a.Local != nil && a.Private != nil && a.Public != nil
+		none := a.Local == nil && a.Private == nil && a.Public == nil
+		if a.Measured && (!looked || a.Reason != "" || a.ListensOn == "") || !a.Measured && (!none || a.Reason != ReasonContainerNetwork) {
+			return fmt.Errorf("activity of port %d", a.Port)
+		}
+		if a.ListensOn != "" && a.ListensOn != "loopback" && a.ListensOn != "all" {
+			return fmt.Errorf("listens_on %q", a.ListensOn)
+		}
 	}
 	return nil
 }

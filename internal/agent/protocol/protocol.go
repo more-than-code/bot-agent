@@ -15,7 +15,7 @@ import (
 
 const (
 	Version      = 1
-	AgentVersion = "0.2.25"
+	AgentVersion = "0.2.26"
 	MaxFrame     = 1 << 20
 	MaxSamples   = 5000
 	CmdlineMax   = 1024
@@ -157,6 +157,13 @@ type Programs struct {
 	// RemovePrev is the v1.35 flag: this agent's container_remove also
 	// removes the entry's kept -prev container. This agent always sets it.
 	RemovePrev bool `json:"remove_prev,omitempty"`
+	// ListenerActivity is the v1.37 flag: this agent sends
+	// listener_activity in every services frame. This agent always sets it.
+	ListenerActivity bool `json:"listener_activity,omitempty"`
+	// ImageCleanup is the v1.38 opt-in: true only when images are on and
+	// image_cleanup = true. It is always sent, false included, so the server
+	// can tell a host with the switch off from an agent without the tasks.
+	ImageCleanup bool `json:"image_cleanup"`
 	// ConsolePolicy is the v1.22 opt-in: true only when the policy is valid
 	// and console_policy = true. Sent only when true, so an older API never
 	// sees it.
@@ -340,11 +347,31 @@ type AgentUpgradeResult struct {
 	Result agentupgrade.Result `json:"result"`
 }
 
-// Services is the discovered set. It is sent when the set changes and at least every 300s while connected.
+// Services is the discovered set. It is sent after every complete discovery
+// pass, once a minute (v1.37).
 type Services struct {
-	V        int          `json:"v"`
-	Type     string       `json:"type"`
-	Services []Discovered `json:"services"`
+	V                int                `json:"v"`
+	Type             string             `json:"type"`
+	Services         []Discovered       `json:"services"`
+	ListenerActivity []ListenerActivity `json:"listener_activity,omitempty"`
+}
+
+// ReasonContainerNetwork says a port is not measured because Docker forwards
+// its traffic without a socket on the host.
+const ReasonContainerNetwork = "container_network"
+
+// ListenerActivity is one listening port at one discovery pass (v1.37). Local,
+// Private and Public say whether a connection from there was open; they are
+// absent when the port is not measured. ListensOn is loopback or all, absent
+// for a published port the host has no listener for.
+type ListenerActivity struct {
+	Port      int    `json:"port"`
+	ListensOn string `json:"listens_on,omitempty"`
+	Measured  bool   `json:"measured"`
+	Reason    string `json:"reason,omitempty"`
+	Local     *bool  `json:"local,omitempty"`
+	Private   *bool  `json:"private,omitempty"`
+	Public    *bool  `json:"public,omitempty"`
 }
 
 // Ping is the application heartbeat.
@@ -388,12 +415,15 @@ const (
 	CauseHostNetwork   = "host_network"
 	// CausePrivatePort is agent-protocol v1.34.
 	CausePrivatePort = "private_port"
+	// CauseImageCleanupOff is agent-protocol v1.38: a remove of unused
+	// images on a host without image_cleanup = true.
+	CauseImageCleanupOff = "image_cleanup_off"
 )
 
 // ValidRejectCause reports a task_reject cause the agent may send.
 func ValidRejectCause(s string) bool {
 	switch s {
-	case CauseImagesOff, CauseProject, CauseImage, CauseDigest, CauseSharedNetwork, CauseHostNetwork, CausePrivatePort:
+	case CauseImagesOff, CauseProject, CauseImage, CauseDigest, CauseSharedNetwork, CauseHostNetwork, CausePrivatePort, CauseImageCleanupOff:
 		return true
 	}
 	return false

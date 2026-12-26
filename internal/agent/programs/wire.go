@@ -10,6 +10,7 @@ import (
 	"github.com/more-than-code/bot-agent/internal/agent/hostfiles"
 	"github.com/more-than-code/bot-agent/internal/agent/hostpolicy"
 	"github.com/more-than-code/bot-agent/internal/agent/images"
+	"github.com/more-than-code/bot-agent/internal/agent/unusedimages"
 )
 
 // MaxHelperOut is the largest helper stdout the agent will parse
@@ -17,7 +18,7 @@ import (
 // complete JSON object.
 const MaxHelperOut = 256 * 1024
 
-// MaxListOut is the container_list stdout cap. Two hundred rows with a
+// MaxListOut is the container_list and unused_image_list stdout cap. Two hundred rows with a
 // 255-byte name, the five deploybot labels, and sixteen published ports
 // do not fit in MaxHelperOut. Other verbs stay at MaxHelperOut.
 const MaxListOut = 512 * 1024
@@ -55,7 +56,8 @@ func FixedReason(reason string) string {
 	case ReasonPolicy, ReasonBadSpec, ReasonNotOwned, ReasonVerb, ReasonIO,
 		ReasonConflict, ReasonDocker, ReasonImage, ReasonNetworksDocker, ReasonPrivateAddress, ReasonStartFailed,
 		agentupgrade.ReasonBusy, agentupgrade.ReasonNotNewer,
-		// Only docker_df (agent-protocol v1.25) emits these two.
+		// Only docker_df (agent-protocol v1.25) and unused_image_list
+		// (v1.38) emit these two.
 		dockerusage.ReasonDisabled, dockerusage.ReasonTimeout:
 		return reason
 	default:
@@ -94,7 +96,8 @@ func KnownVerb(verb string) bool {
 	switch verb {
 	case "start", "stop", "restart", "status", "logs", "sockets", "list", VerbDockerCheck,
 		hostfiles.VerbApply, hostfiles.VerbStatus,
-		agentupgrade.VerbStart, agentupgrade.VerbResult, hostpolicy.Verb, dockerusage.Verb:
+		agentupgrade.VerbStart, agentupgrade.VerbResult, hostpolicy.Verb, dockerusage.Verb,
+		unusedimages.List, unusedimages.Remove:
 		return true
 	default:
 		return images.IsVerb(verb) || edge.IsVerb(verb)

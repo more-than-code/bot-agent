@@ -76,6 +76,9 @@ type fakeNet struct {
 }
 
 type fakeDocker struct {
+	// images serves /images/ and, when set, /containers/json, with the
+	// version prefix the request carried (unusedimages_test.go).
+	images       func(w http.ResponseWriter, r *http.Request) bool
 	mu           sync.Mutex
 	calls        []engCall
 	ctrs         map[string]*fakeCtr
@@ -244,6 +247,9 @@ func (f *fakeDocker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer f.mu.Unlock()
 	if r.URL.Path == "/_ping" && r.Method == http.MethodGet {
 		f.servePing(w)
+		return
+	}
+	if f.images != nil && f.images(w, r) {
 		return
 	}
 	prefix := "/v" + fakeSpoken(f.api)

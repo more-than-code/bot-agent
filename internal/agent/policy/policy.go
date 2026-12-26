@@ -105,6 +105,9 @@ type Policy struct {
 	// whose private IPv4 address a private port is also published on. Empty
 	// (the default, and on an invalid policy) means private ports are off.
 	PrivateInterface string
+	// ImageCleanup is the v1.38 image_cleanup key. It is false on an
+	// invalid policy. Use ImageCleanupEnabled.
+	ImageCleanup bool
 }
 
 // Container cgroup namespace modes (agent-protocol v1.24).
@@ -144,6 +147,13 @@ func (p Policy) EdgeEnabled() bool {
 // agent_upgrade = true. It does not depend on enabled, images or projects.
 func (p Policy) AgentUpgradeEnabled() bool {
 	return p.Valid && p.AgentUpgrade
+}
+
+// ImageCleanupEnabled is the hello programs.image_cleanup flag and the gate
+// of unused_image_remove (agent-protocol v1.38): images on and
+// image_cleanup = true.
+func (p Policy) ImageCleanupEnabled() bool {
+	return p.ImagesEnabled() && p.ImageCleanup
 }
 
 // ConsoleManaged is the hello programs.console_policy flag and the
@@ -353,6 +363,7 @@ func fromBytes(out Policy, data []byte, f Files) Policy {
 	out.ConsolePolicy = parsed.consolePolicy
 	out.ContainerCgroupns = parsed.cgroupns
 	out.PrivateInterface = parsed.privateIface
+	out.ImageCleanup = parsed.imageCleanup
 	out.Accounts = map[string]Account{}
 	for _, name := range kept {
 		out.Accounts[name] = users[name]

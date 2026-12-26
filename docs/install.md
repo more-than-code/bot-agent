@@ -65,6 +65,8 @@ The script must run as root. Otherwise it prints `must run as root` and exits 1.
 
 With `--runner`, `check` also asks the bundle's helper about Docker (`docker_check`, from bundle v0.2.12). It prints `docker: API <version> (ok)`, adds `; shared networks need Docker 25 (API 1.44)` for Docker 20.10 to 24, prints `docker: API unknown, assumed 1.41 (ok); shared networks need Docker 25 (API 1.44)` when Docker gave no `API-Version` header, or prints `docker: API <version> (too old: needs Docker 20.10, API 1.41)`, `docker: not answering` or `docker: absent`. The helper's ping has its own 5 s deadline, and `check` runs it under `timeout 15` when the `timeout` command exists. When the policy has `images` or the edge on and Docker is not ok, `check` ends with `summary: check failed: <reason>` and exits 1. When the policy needs no Docker (for example the disabled template that `check` tests before `runner.toml` exists), the line is only a report and `check` still passes. A bundle without the helper prints `docker: present` or `docker: absent`.
 
+On a host with SELinux on, `check` prints one more line; see [SELinux hosts](#selinux-hosts).
+
 Leave `--runner` off when this host will not run catalog workloads.
 
 ## Install
@@ -83,6 +85,18 @@ Install creates the system user and group `bot-agent` (no home, no login shell),
 For a dev server, add `--insecure-dev` to both commands. That writes a drop-in that sets `BOT_AGENT_INSECURE_DEV=1`. Use it only with a loopback `ws://` URL.
 
 Leave `--runner` off when this host will not run catalog workloads.
+
+### SELinux hosts
+
+SUSE Linux Enterprise 16, Red Hat Enterprise Linux and its relatives turn SELinux on by default. Deploybot's service files hide or reopen Docker's socket, and SELinux stops systemd from doing that. So on a host with SELinux on, `install` and `upgrade` load one small SELinux module, `deploybot_agent`. It lets systemd mount over the socket. It gives the agent, programs and containers nothing, and the socket stays hidden from the agent. Without it the agent and the helper cannot start once Docker is installed.
+
+- `check` prints `selinux: enforcing; rule deploybot_agent: loaded`, or `missing (install adds it)`.
+- If `semodule` is missing or the module cannot be loaded while SELinux is enforcing, `install` and `upgrade` stop before they change anything. Install the package `policycoreutils`, then run the command again. With SELinux permissive this is only a warning.
+- Docker may be installed before or after the agent.
+- If you turn SELinux on after installing the agent, run `sudo ./install.sh install --runner` again.
+- `sudo semodule -l | grep deploybot_agent` shows the module. `install.sh remove` deletes it, unless it leaves deployed programs on the host: they need it to start. `rollback` keeps it.
+
+A host without SELinux (Debian and Ubuntu as shipped) is not touched, and `check` prints no SELinux line.
 
 ## Review the host policy
 
@@ -188,7 +202,7 @@ private_interface = "tailscale0"
 ```
 
 - Without the line, or with `""`, private ports are off and a deploy with one is refused. The installer never writes the line, and the console can't change it.
-- The name has at most 15 letters, digits, `_`, `.` or `-` and starts with a letter or digit. `lo` and names that start with `docker`, `br-` or `veth` are refused (`invalid: parse`). `policy check` prints `private_interface=<name>` as its last line.
+- The name has at most 15 letters, digits, `_`, `.` or `-` and starts with a letter or digit. `lo` and names that start with `docker`, `br-` or `veth` are refused (`invalid: parse`). `policy check` prints `private_interface=<name>`.
 - The interface must be up and have exactly one IPv4 address in `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16` or `100.64.0.0/10`. Otherwise the deploy fails with "the host's private interface has no usable address", and the running container is left alone. The helper's log names the interface.
 - A private port is published on `127.0.0.1` and on the private address. Health checks and routes keep using `127.0.0.1`.
 - The setting covers the whole host: every project in `projects` may publish private ports.
@@ -321,7 +335,22 @@ From bot-agent 0.2.16 (agent-protocol v1.22), the root can let the org's owners 
 console_policy = true
 ```
 
-Every other key stays the root's: the console cannot change `run_as`, `dirs`, `exec_allow`, `allow_shell`, shared networks, `host_files`, `agent_upgrade` or `console_policy` itself. An apply is checked by the helper against the file it was made from (an edit by hand in between refuses it), keeps the previous file as `/var/lib/bot-agent-runner/policy/runner.toml.prev` (root only), writes the new one with the old file's mode less group and world write and its group, owner root (so `0640 root:bot-agent` stays readable to the agent), restarts bot-agent, and puts the previous file back when the agent does not reconnect within 90 seconds (it looks for `last_hello` in `BOT_AGENT_STATE_DIR` from `/etc/bot-agent/env`, like the installer). If the apply is killed before it ends (a reboot), the helper finishes it the next time the agent talks to it: a runner.toml still at the new version goes back to the previous file and the result is `rolled_back` `not_reconnected`; one you edited since stays and the result is `failed` `changed`. To restore by hand: `sudo install -m 0644 -o root -g root /var/lib/bot-agent-runner/policy/runner.toml.prev /etc/bot-agent/runner.toml`, then restart bot-agent. A `runner.toml.prev` left in `/etc/bot-agent` by an older helper is not used or changed. While the line is on, the host's image patterns are shown to org owners and admins. `bot-agent policy check` ends with `console_policy=true` or `false`. An agent older than 0.2.16 rejects the key as `unknown_key`, which turns programs and images off, so upgrade first.
+Every other key stays the root's: the console cannot change `run_as`, `dirs`, `exec_allow`, `allow_shell`, shared networks, `host_files`, `agent_upgrade`, `image_cleanup` or `console_policy` itself. An apply is checked by the helper against the file it was made from (an edit by hand in between refuses it), keeps the previous file as `/var/lib/bot-agent-runner/policy/runner.toml.prev` (root only), writes the new one with the old file's mode less group and world write and its group, owner root (so `0640 root:bot-agent` stays readable to the agent), restarts bot-agent, and puts the previous file back when the agent does not reconnect within 90 seconds (it looks for `last_hello` in `BOT_AGENT_STATE_DIR` from `/etc/bot-agent/env`, like the installer). If the apply is killed before it ends (a reboot), the helper finishes it the next time the agent talks to it: a runner.toml still at the new version goes back to the previous file and the result is `rolled_back` `not_reconnected`; one you edited since stays and the result is `failed` `changed`. To restore by hand: `sudo install -m 0644 -o root -g root /var/lib/bot-agent-runner/policy/runner.toml.prev /etc/bot-agent/runner.toml`, then restart bot-agent. A `runner.toml.prev` left in `/etc/bot-agent` by an older helper is not used or changed. While the line is on, the host's image patterns are shown to org owners and admins. `bot-agent policy check` ends with `console_policy=true` or `false`. An agent older than 0.2.16 rejects the key as `unknown_key`, which turns programs and images off, so upgrade first.
+
+### Deleting images no container uses
+
+From bot-agent 0.2.26 (agent-protocol v1.38), the root can let the org's owners and admins delete, from the host's Check tab in the Deploybot console, images that no container uses. It is off until root adds one line:
+
+```toml
+image_cleanup = true
+```
+
+- It needs `images` on. `policy check` prints `image_cleanup=true` as its last line when it is in effect. The installer never writes the line, and the console can't change it.
+- The helper deletes only by image id, never by force, and only an image that no container, running or stopped, was created from. So the image of a running service, of its previous copy kept for rollback, and of a stopped job stays.
+- **It covers every such image on the host**, also those Deploybot did not pull: the helper cannot know who pulled an image. An image that was built on the host, or is gone from its registry, cannot be brought back. The console names the images for which Docker does not show a registry before anything is deleted.
+- Docker keeps an image that has more than one name, such as `app:v1` and `app:latest`. Remove the extra name by hand first (`docker rmi app:v1`).
+- Volumes, containers, networks and the build cache are never touched.
+- An older agent rejects the key as `unknown_key`, which turns programs and images off. Upgrade the agent first, then add the line and restart the agent. Remove the line before going back to an older agent.
 
 ### Program secrets
 
@@ -422,6 +451,7 @@ Both `is-active` commands print `active` when you installed the helper. Without 
 | The journal contains `bot-agent: could not persist enrollment`. The host works until the next restart. | `/etc/bot-agent` is not writable by group `bot-agent`, often because the mode is `0750`. The agent could not save its credential. | `sudo chown root:bot-agent /etc/bot-agent`, then `sudo chmod 1770 /etc/bot-agent`, then `sudo systemctl restart bot-agent`. Enrol again. |
 | `bot-agent: env file already has a credential`, then `enroll failed` | The host is already enrolled, or the env file still holds a credential. | `sudo systemctl stop bot-agent`, move `/etc/bot-agent/env` aside (do not delete it), then enrol again. |
 | `enroll failed: credential not persisted` (join-token enrol only; `--approve` returns after printing the link and never waits for a credential) | The installer timed out waiting for the agent to save its credential (up to 30 seconds). | Check that `/etc/bot-agent` is mode `1770` and owner `root:bot-agent`. Then read the journal for the server URL and the handshake. Enrol again only after the URL and the directory are right. |
+| `enroll failed: bot-agent.service did not start (226/NAMESPACE)`, or with another status | systemd could not start the agent. With `226/NAMESPACE` on an SELinux host, the rule in [SELinux hosts](#selinux-hosts) is missing. | Read `sudo journalctl -u bot-agent.service`. On an SELinux host, run `sudo ./install.sh check`, then `install` again if the rule is missing, and enrol again. |
 | `enroll failed: agent did not stay up. Run systemctl stop bot-agent, move /etc/bot-agent/env aside, then enroll again` | The agent did not stay active with `NRestarts` 0 after the credential was saved. | Run the two steps in that message, then enrol again. Keep the moved file. Do not delete it. |
 | The new host's name ends in `-2`, or a higher number | That hostname is already used in the project. A revoked host still holds its name. | The suffix is expected. Revoking the old host does not free the name. |
 | A deploy is refused and the console shows programs disabled | The API is older than v0.2.7 and the agent is v0.2.5 or later. The old API stores this agent's programs report as disabled. | Upgrade the API to v0.2.7 or later, or roll this host back with `sudo ./install.sh rollback`. |
@@ -442,7 +472,7 @@ sudo ./install.sh rollback
 
 A successful rollback prints `summary: rolled back` and the restored version.
 
-Remove stops the agent and the helper, and deletes their units and binaries. It keeps `/etc/bot-agent`. It leaves deployed units and containers in place. It prints `revoke the host in the console` and `summary: removed`.
+Remove stops the agent and the helper, and deletes their units and binaries. It keeps `/etc/bot-agent`. It leaves deployed units and containers in place. On an SELinux host it also removes the module `deploybot_agent`, unless it left programs in place. It prints `revoke the host in the console` and `summary: removed`.
 
 ```bash
 sudo ./install.sh remove

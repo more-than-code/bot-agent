@@ -48,16 +48,15 @@ func startTuned(t *testing.T, proc, sys, passwd string, tune func(*fakeserver.Se
 	r.errCh = errCh
 	opt := Options{
 		EnvFile: envPath, ProcRoot: proc, SysRoot: sys, Passwd: passwd,
-		StatFS:               statFS(1000, 1000),
-		EUID:                 func() int { return 1000 },
-		Now:                  r.clk.Now,
-		After:                r.clk.After,
-		DiscoverEvery:        60 * time.Second,
-		ServicesRefreshEvery: 300 * time.Second,
-		Pace:                 pace,
-		Sleep:                func(context.Context, time.Duration) error { return nil },
-		Log:                  stdLog(&r.log),
-		PolicyPath:           filepath.Join(t.TempDir(), "missing.toml"),
+		StatFS:        statFS(1000, 1000),
+		EUID:          func() int { return 1000 },
+		Now:           r.clk.Now,
+		After:         r.clk.After,
+		DiscoverEvery: 60 * time.Second,
+		Pace:          pace,
+		Sleep:         func(context.Context, time.Duration) error { return nil },
+		Log:           stdLog(&r.log),
+		PolicyPath:    filepath.Join(t.TempDir(), "missing.toml"),
 	}
 	if tune != nil {
 		tune(srv, &opt)
@@ -278,11 +277,7 @@ func TestPolicyDisabledStillSendsServices(t *testing.T) {
 	if len(helper.Calls()) != 0 {
 		t.Fatalf("calls %v", helper.Calls())
 	}
-	for _, sec := range []time.Duration{60 * time.Second, 120 * time.Second, 180 * time.Second, 240 * time.Second} {
-		r.fire(t, sec)
-		r.wantServices(t, 0)
-	}
-	r.fire(t, 300*time.Second)
+	r.fire(t, 60*time.Second)
 	r.wantServices(t, 1)
 	sets := r.serviceSets(t)
 	if len(sets) != 1 || canonical(sets[0]) != canonical(hello.Services) {
@@ -297,11 +292,9 @@ func TestPolicyDisabledStillSendsServices(t *testing.T) {
 func TestIncompleteDiscoveryKeepsPreviousSet(t *testing.T) {
 	proc, _, passwd := fixtureProc(t, 9)
 	var buf bytes.Buffer
-	start := time.Date(2026, 10, 15, 12, 0, 0, 0, time.UTC)
 	a := &agent{
 		opt: Options{
 			ProcRoot: proc, Passwd: passwd, Log: stdLog(&buf),
-			ServicesRefreshEvery: 300 * time.Second,
 		},
 	}
 	res, complete := a.discover(context.Background())
@@ -309,7 +302,6 @@ func TestIncompleteDiscoveryKeepsPreviousSet(t *testing.T) {
 		t.Fatalf("complete %v service %q", complete, a.serviceFor(42, ""))
 	}
 	a.lastCanon = canonical(res.Services)
-	a.lastServicesSent = start
 	held := canonical(a.services)
 
 	breakScan(t, proc)
@@ -318,11 +310,11 @@ func TestIncompleteDiscoveryKeepsPreviousSet(t *testing.T) {
 		sent = true
 		return errors.New("sent")
 	}}
-	if err := a.maybeServices(context.Background(), w, start.Add(time.Minute)); err != nil || sent {
+	if err := a.sendServices(context.Background(), w); err != nil || sent {
 		t.Fatalf("sent=%v err=%v", sent, err)
 	}
-	if a.lastCanon != held || !a.lastServicesSent.Equal(start) {
-		t.Fatal("stamps moved")
+	if a.lastCanon != held {
+		t.Fatal("baseline moved")
 	}
 	if canonical(a.services) != held || a.serviceFor(42, "") != "nginx" {
 		t.Fatal("in-memory set replaced")
@@ -355,15 +347,14 @@ func TestIncompleteDiscoveryKeepsPreviousSet(t *testing.T) {
 	}
 	owned := canonical(a.services)
 	a.lastCanon = owned
-	a.lastServicesSent = start
 	down.Store(true)
 	sent = false
 	buf.Reset()
-	if err := a.maybeServices(context.Background(), w, start.Add(2*time.Minute)); err != nil || sent {
+	if err := a.sendServices(context.Background(), w); err != nil || sent {
 		t.Fatalf("helper failure sent=%v err=%v", sent, err)
 	}
-	if a.lastCanon != owned || !a.lastServicesSent.Equal(start) {
-		t.Fatal("stamps moved after helper failure")
+	if a.lastCanon != owned {
+		t.Fatal("baseline moved after helper failure")
 	}
 	if canonical(a.services) != owned || !hasService(a.services, "web") || a.serviceFor(42, "") != "nginx" {
 		t.Fatal("helper failure replaced the set")
@@ -440,7 +431,6 @@ func TestFailedScanWithOwnedSuccessIsIncomplete(t *testing.T) {
 	a := &agent{
 		opt: Options{
 			ProcRoot: proc, Passwd: passwd, Log: stdLog(&buf), Helper: helper,
-			ServicesRefreshEvery: 300 * time.Second,
 		},
 		policy: policy.Policy{Exists: true, Valid: true, Enabled: true},
 	}
@@ -462,7 +452,7 @@ func TestFailedScanWithOwnedSuccessIsIncomplete(t *testing.T) {
 		sent = true
 		return errors.New("sent")
 	}}
-	err := a.maybeServices(context.Background(), w, time.Date(2026, 10, 15, 12, 1, 0, 0, time.UTC))
+	err := a.sendServices(context.Background(), w)
 	if err != nil || sent {
 		t.Fatalf("sent=%v err=%v", sent, err)
 	}

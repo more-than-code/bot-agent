@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -162,18 +161,19 @@ func newHFEnv(t *testing.T) *hfEnv {
 		}
 		return "", nil
 	}
-	e.sys.RunUnit = func(_ context.Context, args []string, stdin *os.File) (int, []byte, error) {
-		c := unitCall{args: append([]string(nil), args...), isNil: stdin == nil}
+	e.sys.RunUnit = func(_ context.Context, args []string) (int, error) {
+		in, errPath := unitStdio(t, args)
+		c := unitCall{args: append([]string(nil), args...), isNil: in == ""}
 		for i, a := range args {
 			if a == "--" {
 				c.argv = args[i+1:]
 				break
 			}
 		}
-		if stdin != nil {
-			b, err := io.ReadAll(stdin)
+		if in != "" {
+			b, err := os.ReadFile(in)
 			if err != nil {
-				return -1, nil, err
+				return -1, err
 			}
 			c.stdin = b
 		}
@@ -196,9 +196,54 @@ func newHFEnv(t *testing.T) *hfEnv {
 			}
 		}
 		code, stderr, err := e.run(kind, c)
-		return code, []byte(stderr), err
+		if werr := appendFile(errPath, stderr); werr != nil {
+			t.Error(werr)
+		}
+		return code, err
 	}
 	return e
+}
+
+// unitStdio is what systemd would open for the unit: the input path ("" for
+// /dev/null) and the error path.
+func unitStdio(t *testing.T, args []string) (in, errPath string) {
+	t.Helper()
+	props := map[string]string{}
+	for i, a := range args {
+		if a == "--" {
+			break
+		}
+		if a == "--pipe" {
+			t.Error("--pipe hands descriptors over D-Bus, which SELinux refuses")
+		}
+		if i > 0 && args[i-1] == "-p" {
+			k, v, _ := strings.Cut(a, "=")
+			props[k] = v
+		}
+	}
+	errPath, ok := strings.CutPrefix(props["StandardError"], "file:")
+	if !ok || props["StandardOutput"] != "null" {
+		t.Errorf("output %q error %q", props["StandardOutput"], props["StandardError"])
+	}
+	if props["StandardInput"] == "null" {
+		return "", errPath
+	}
+	in, ok = strings.CutPrefix(props["StandardInput"], "file:")
+	if !ok {
+		t.Errorf("input %q", props["StandardInput"])
+	}
+	return in, errPath
+}
+
+// appendFile writes to an existing file, as systemd's file: does.
+func appendFile(path, s string) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	_, err = f.WriteString(s)
+	return err
 }
 
 func (e *hfEnv) writeTarget(rel, body string, mode os.FileMode) {
@@ -332,7 +377,7 @@ func TestHostFileApplySucceeds(t *testing.T) {
 	}
 	head := strings.Join(check.args[:len(check.args)-len(check.argv)], " ")
 	for _, want := range []string{
-		"--wait --pipe --collect --quiet --uid=1500 --gid=1501",
+		"--wait --collect --quiet --uid=1500 --gid=1501",
 		"-p NoNewPrivileges=yes -p ProtectSystem=strict -p ProtectHome=yes -p PrivateTmp=yes -p PrivateNetwork=yes",
 		"-p RuntimeMaxSec=15 ",
 		"--unit=deploybot-hostfile-check-dd-policy-",
@@ -368,7 +413,7 @@ func TestHostFileApplySucceeds(t *testing.T) {
 
 // hfWantProps is every -p the spec (§2.4 and rev 1a A3) asks for.
 var hfWantProps = []string{
-	"-p\x00NoNewPrivileges=yes", "-p\x00ProtectSystem=strict", "-p\x00ProtectHome=yes", "-p\x00PrivateTmp=yes",
+	"-p\x00LimitFSIZE=16M", "-p\x00NoNewPrivileges=yes", "-p\x00ProtectSystem=strict", "-p\x00ProtectHome=yes", "-p\x00PrivateTmp=yes",
 	"-p\x00PrivateNetwork=yes", "-p\x00PrivateDevices=yes", "-p\x00ProtectKernelTunables=yes",
 	"-p\x00ProtectKernelModules=yes", "-p\x00ProtectControlGroups=yes", "-p\x00RestrictSUIDSGID=yes",
 	"-p\x00LockPersonality=yes", "-p\x00LimitCORE=0", "-p\x00TimeoutStopSec=2", "-p\x00MemoryMax=256M",
@@ -416,11 +461,7 @@ func TestHostFileApplyCheckFails(t *testing.T) {
 			e := newHFEnv(t)
 			e.run = func(kind string, _ unitCall) (int, string, error) {
 				if kind == "check" {
-					stderr := c.stderr
-					if len(stderr) > hostfiles.MaxStderr+1 {
-						stderr = stderr[:hostfiles.MaxStderr+1] // RunUnit keeps at most this much
-					}
-					return c.code, stderr, c.err
+					return c.code, c.stderr, c.err
 				}
 				t.Fatalf("%s ran after a failed check", kind)
 				return 0, "", nil

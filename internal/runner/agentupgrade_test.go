@@ -66,11 +66,11 @@ func newUpEnv(t *testing.T, policy string) *upEnv {
 		}
 		return "", nil
 	}
-	e.sys.RunUnit = func(_ context.Context, args []string, stdin *os.File) (int, []byte, error) {
+	e.sys.RunUnit = func(_ context.Context, args []string) (int, error) {
 		e.mu.Lock()
 		defer e.mu.Unlock()
 		e.units = append(e.units, append([]string(nil), args...))
-		return e.runRC, nil, nil
+		return e.runRC, nil
 	}
 	return e
 }

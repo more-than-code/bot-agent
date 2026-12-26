@@ -17,6 +17,7 @@ import (
 	"github.com/more-than-code/bot-agent/internal/agent/hostpolicy"
 	"github.com/more-than-code/bot-agent/internal/agent/images"
 	"github.com/more-than-code/bot-agent/internal/agent/programs"
+	"github.com/more-than-code/bot-agent/internal/agent/unusedimages"
 )
 
 // Paths of the v1.20 agent upgrade, relative to Sys.Root.
@@ -69,7 +70,8 @@ func mutatingVerb(verb string) bool {
 	case "start", "stop", "restart",
 		images.VerbPull, images.VerbDeploy, images.VerbRollback, images.VerbRemove,
 		images.VerbStart, images.VerbStop, images.VerbRestart,
-		edge.VerbApply, edge.VerbStop, hostfiles.VerbApply, hostpolicy.Verb:
+		edge.VerbApply, edge.VerbStop, hostfiles.VerbApply, hostpolicy.Verb,
+		unusedimages.Remove:
 		return true
 	default:
 		return false
@@ -83,7 +85,7 @@ func busyForUpgrade(verb string, sys Sys) []byte {
 		return nil
 	}
 	switch {
-	case images.IsVerb(verb):
+	case images.IsVerb(verb), verb == unusedimages.Remove:
 		return imgErr(sys, agentupgrade.ReasonBusy)
 	case edge.IsVerb(verb):
 		return edgeErr(sys, agentupgrade.ReasonBusy, "")
@@ -190,7 +192,7 @@ func doUpgradeStart(ctx context.Context, in []byte, sys Sys) []byte {
 	if sys.RunUnit == nil {
 		return refuse(sys, programs.ReasonIO)
 	}
-	code, _, err := sys.RunUnit(ctx, UpgradeUnitArgs(req.Version), nil)
+	code, err := sys.RunUnit(ctx, UpgradeUnitArgs(req.Version))
 	if err != nil || code != 0 {
 		sys.logf("bot-agent-runner: agent_upgrade systemd-run failed")
 		return refuse(sys, programs.ReasonIO)
