@@ -1,6 +1,6 @@
 # Spec: host config files can be edited on SELinux hosts
 
-Rev 1, 2026-12-26. DD q1t9 (DEF-20261225-editing-a-host-config-file-always-fails-q1t9). Tier 3: it changes how the root helper starts a command. One bot-agent PR. No agent-protocol, api-v1, `runner.toml`, installer, unit file or SELinux rule change. **Status: waits for Joe's approval.**
+Rev 2, 2026-12-26 (a size-limited file for the error line; the named pipe of rev 1 failed on real SELinux hosts). DD q1t9 (DEF-20261225-editing-a-host-config-file-always-fails-q1t9). Tier 3: it changes how the root helper starts a command. One bot-agent PR. No agent-protocol, api-v1, `runner.toml`, installer, unit file or SELinux rule change. **Status: waits for Joe's approval.**
 
 ## 1. Problem
 
@@ -28,13 +28,13 @@ A host config file can be applied with SELinux enforcing, with the same results,
    | input of the check | the open candidate file | `StandardInput=file:/etc/<dir>/.<file>.deploybot-new` |
    | input of idle and health | `/dev/null` | `StandardInput=null` |
    | output | read and thrown away | `StandardOutput=null` |
-   | error line | the helper's pipe | `StandardError=file:/run/bot-agent/hostfile-err-<name>-<16 hex>.fifo` |
+   | error line | the helper's pipe | `StandardError=file:/run/bot-agent/hostfile-err-<name>-<16 hex>` |
 
-2. **The error line.** The helper makes a named pipe (FIFO) for each command, root `0600`, in `/run/bot-agent` (root `0700`, where its locks already are). It opens the reading end before the command starts, keeps the first 513 bytes as today, throws the rest away, and removes the pipe when the command ends. A pipe, not a file, so a command that prints without end cannot fill the disk.
-3. **After the command ends** the helper waits at most 2 s for the pipe to close, the same limit as today.
+2. **The error line.** The helper makes an empty file for each command, root `0600`, in `/run/bot-agent` (root `0700`, in memory, where its locks already are). When the command ends, it reads the first 513 bytes, as today, and removes the file.
+3. **A size limit.** The unit gets one more property, `LimitFSIZE=16M`, so a command that prints errors without end cannot fill the host's memory. A command that writes a file larger than 16 MB is stopped, also in its private `/tmp`. Today it is not.
 4. **What `systemd-run` itself prints** no longer mixes with the command's error line. It is thrown away.
 
-Everything else stays: the 18 sandbox properties, `run_as`, the time limits, the exit codes, the reason token rule, one log line per apply.
+Everything else stays: today's 18 sandbox properties, `run_as`, the time limits, the exit codes, the reason token rule, one log line per apply.
 
 ## 4. Decision
 
@@ -42,7 +42,7 @@ Everything else stays: the 18 sandbox properties, `run_as`, the time limits, the
 
 | | What changes | Cost |
 |---|---|---|
-| **A. systemd opens the files itself** | about 60 lines in the root helper, on every host | the way the command gets its input changes for hosts that work today, so it is checked there too |
+| **A. systemd opens the files itself** | about 40 lines in the root helper, on every host | the way the command gets its input changes for hosts that work today, so it is checked there too |
 | B. Add an SELinux rule to PR 80's module | the message bus may write to pipes of any service of the type `unconfined_service_t` | a wider host-wide permission than PR 80's, and a second one for each `/etc` directory with its own label |
 
 A needs no new permission on the host and does not touch PR 80.
@@ -51,36 +51,42 @@ A needs no new permission on the host and does not touch PR 80.
 
 - **No new input.** The names in the three properties come from `runner.toml` (`<dir>`, `<file>`, `<name>`, letters, digits, `.`, `_` and `-` only, first character never `.` or `-`) and 8 random bytes. The agent and the server still choose only which listed file to change.
 - **Opening the candidate by path.** Today the helper passes a file it already has open. Now systemd opens it by name, as root. That is safe because the helper has just checked that `/etc` and `/etc/<dir>` are owned by root and not writable by anyone else, and created the candidate itself. Only root could swap it.
-- **The error pipe's path.** systemd opens it for writing as root, so nobody else may be able to replace it. `/run/bot-agent` is root `0700`; the agent cannot enter it.
+- **The error file's path.** systemd opens it for writing as root, so nobody else may be able to replace it. `/run/bot-agent` is root `0700`; the agent cannot enter it.
 - **The content stays private.** It is not put in the unit's properties, which any user can read. Only the path is.
 - **Failure is closed.** If systemd cannot open a file, the command does not run and the exit code is not 0: `check_error`, and the host's file stays as it was.
 
-If the helper is killed during a command, an empty pipe can stay in `/run/bot-agent` until the next reboot. It holds no data.
+If the helper is killed during a command, the error file (at most 16 MB, usually one line) can stay in `/run/bot-agent`. The next command for the same host file removes it, and so does a reboot. It is root only.
 
 ## 6. Contract diff
 
 | Interface | Before | After |
 |---|---|---|
 | `host_file_apply` request, result, reasons | | no change |
-| Check, idle and health commands | input is a regular file, error output is a pipe | the same |
+| Check, idle and health commands | error output is a pipe; no file size limit | error output is a regular file; no file over 16 MB |
 | Hosts without SELinux | | same results |
 
 ## 7. Tests
 
 - The exact argument list for a check, an idle and a health command.
-- The real run function against a stub `systemd-run` that opens the paths like systemd does: exit codes 0 and 2 to 5, one line, 2 KiB of errors, more than the pipe holds, input byte for byte, timeout, killed command, a child that keeps the pipe open, a command that never opens the pipe. The pipe is gone after each.
-- A pipe that cannot be made refuses the apply and leaves the file unchanged.
+- The real run function against a stub `systemd-run` that opens the paths like systemd does: exit codes 0 and 2 to 5, one line, 2 KiB of errors, input byte for byte, timeout, killed command, a command that never starts. The error file is gone after each, and a leftover one is removed.
+- An error file that cannot be made refuses the apply and leaves the file unchanged.
 - The existing host file tests keep passing.
 - **On real machines, before the PR merges:** `host_file_apply` with a valid file, a file the check refuses with `bad_…`, and a health command, on AlmaLinux 10.3 and SLES 16.0 (SELinux enforcing, no new denial) and on Debian 13.
 
 ## 8. Evidence so far
 
-`/mnt/project-files/selinux-hostfile/try.sh` in the project's files runs both ways next to each other with the helper's sandbox.
+The scripts `try.sh` (rev 1) and `try2.sh` (rev 2), in the project's files under `selinux-hostfile/`, run the commands with the helper's sandbox.
 
-| System | `--pipe` | This spec |
-|---|---|---|
-| AlmaLinux 10 container, systemd 257, no SELinux | works | works: the same input and error line, 300,000 bytes of errors read without blocking |
-| AlmaLinux 10.3 and SLES 16.0, SELinux enforcing | see section 1 | being checked |
+| System | `--pipe` | Named pipe (rev 1) | File (rev 2) |
+|---|---|---|---|
+| AlmaLinux 10 container, no SELinux | works | works | works |
+| Debian 13 | works | works | works |
+| AlmaLinux 10.3, SELinux enforcing | fails | fails: systemd may not write to a pipe in `/run` | works |
+| SLES 16.0, SELinux enforcing | fails | fails the same way | works |
+
+"Works" means: the same input byte for byte (also from a file labelled `httpd_config_t`), the error line, exit codes 0, 2 and 4, the time limit, and an endless error output cut at 16 MB. The exit code after that cut differs by system (2 or 255). The helper does not rely on it: an error output over 512 bytes is `check_error` for any exit code but 0, as today. The trial used the commands alone, not a Deploybot build; section 7 lists what is checked with the build.
+
+Fedora's policy allows systemd (`init_t`) to write regular files there: `files_rw_generic_pids(init_t)` in `policy/modules/system/init.te`.
 
 `StandardInput=file:` and `StandardError=file:` need systemd 236, the version that also brought `--collect`, which the helper already uses.
 
