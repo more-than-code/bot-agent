@@ -141,6 +141,9 @@ func TestScanFailureSkipsFrameThenSendsFullSet(t *testing.T) {
 	if !hasService(hello.Services, "nginx") {
 		t.Fatalf("hello services %+v", hello.Services)
 	}
+	if hello.Specs == nil || hello.Specs.MemoryBytes == nil || *hello.Specs.MemoryBytes != 1048576000 {
+		t.Fatalf("hello specs %s", raw)
+	}
 
 	breakScan(t, proc)
 	r.fire(t, 60*time.Second)
