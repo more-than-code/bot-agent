@@ -120,3 +120,6 @@ func fstatat(dirfd int, path string, st *syscall.Stat_t, flags int) error {
 	st.Gid = uint32(cst.st_gid)
 	return nil
 }
+
+// fsetLabel is for SELinux, which this system does not have.
+func fsetLabel(int, string) error { return syscall.ENOTSUP }

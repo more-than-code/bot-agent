@@ -94,6 +94,7 @@ SUSE Linux Enterprise 16, Red Hat Enterprise Linux and its relatives turn SELinu
 - If `semodule` is missing or the module cannot be loaded while SELinux is enforcing, `install` and `upgrade` stop before they change anything. Install the package `policycoreutils`, then run the command again. With SELinux permissive this is only a warning.
 - Docker may be installed before or after the agent.
 - If you turn SELinux on after installing the agent, run `sudo ./install.sh install --runner` again.
+- The helper labels its own edge directory and the files it mounts into containers as container content (`container_file_t`), so the edge and containers can read them. It is the label all containers share: SELinux does not keep one container away from a file mounted into another. What keeps them apart is that a container sees only its own mounts, and that the helper's directories are root only. A relabel of `/var/lib` (`restorecon -F`, `fixfiles`) undoes this: the edge gets its label back at its next apply, and a container's files at its next deploy.
 - `sudo semodule -l | grep deploybot_agent` shows the module. `install.sh remove` deletes it, unless it leaves deployed programs on the host: they need it to start. `rollback` keeps it.
 
 A host without SELinux (Debian and Ubuntu as shipped) is not touched, and `check` prints no SELinux line.

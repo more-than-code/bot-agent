@@ -45,6 +45,8 @@ Each cell names the bot-agent version that passed. "Not tested" means nobody tri
 | `install.sh enroll --approve`, the agent starts | v0.2.26 | v0.2.26 | v0.2.25 | v0.2.25 |
 | Approve in the console, the host shows online | v0.2.26 | v0.2.26 | v0.2.25 | v0.2.25 |
 | Deploy a container from Deploybot (nginx, with a port, a volume and a health check) | v0.2.26 | v0.2.26 | v0.2.25 | v0.2.25 |
+| The edge: turn it on, one web address answers, change a route | Not covered (note 4) | Not covered (note 4) | Not covered | Not covered |
+| Deploy a container with a mounted file, and read the file in it | Not covered (note 4) | Not covered (note 4) | Not covered | Not covered |
 | Upgrade from v0.2.25 to v0.2.26 started from Deploybot; the running container is not restarted | Not tested | v0.2.26 (note 1) | v0.2.26 | v0.2.26 |
 | Live host snapshot lists the right disks | v0.2.26 | v0.2.26 | v0.2.26 | v0.2.26 |
 | A program: start, status, port, logs, stop (note 2) | v0.2.26 | v0.2.26 | v0.2.26 | v0.2.26 |
@@ -53,6 +55,7 @@ Each cell names the bot-agent version that passed. "Not tested" means nobody tri
 1. v0.2.25 as released does not start on AlmaLinux. Before this upgrade it had been installed there with a test build of the installer that adds the SELinux rule.
 2. Tested by calling the root helper on the host, not from the console.
 3. Passed with the build of the change before its release, not with v0.2.26 itself. v0.2.25 also passed on Debian.
+4. Does not work with v0.2.26 when Docker's SELinux support is on: SELinux stops the container from reading the files. Seen for the edge on SUSE 16.0, and for both on an AlmaLinux 10.3 test machine ([spec](spec-selinux-mounts.md)).
 
 SUSE and AlmaLinux had an earlier version on them. It was removed with `install.sh remove --purge --remove-workloads` before v0.2.26 was installed; Docker stayed. With v0.2.26, neither system logged an SELinux denial.
 
@@ -67,6 +70,8 @@ bot-agent v0.2.26, installed from nothing on four new machines.
 | `install.sh enroll --approve`, the agent starts | Pass | Pass | Pass | Pass |
 | Approve in the console, the host shows online | Pass | Pass | Pass | Pass |
 | Deploy a container from Deploybot (nginx, with a port, a volume and a health check) | Pass | Pass | Pass | Pass |
+| The edge: turn it on, one web address answers, change a route | Not covered (note 4 above) | Not covered (note 4 above) | Not covered | Not covered |
+| Deploy a container with a mounted file, and read the file in it | Not covered (note 4 above) | Not covered (note 4 above) | Not covered | Not covered |
 | Upgrade from an older release started from Deploybot | Not tested | Not tested | Not tested | Not tested |
 | Live host snapshot lists the right disks | Pass | Pass | Pass | Pass |
 | A program: start, status, port, logs, stop (note 2 above) | Pass | Pass | Pass | Pass |
@@ -83,6 +88,7 @@ SUSE and AlmaLinux logged no SELinux denial.
 - **Installing v0.2.26 from nothing on Ubuntu and Debian on x86_64:** both were installed with v0.2.25 and then upgraded.
 - **Deploying a new container with v0.2.26 on Ubuntu and Debian on x86_64:** the container deployed with v0.2.25 kept running through the upgrade.
 - **Changes to a managed host config file with v0.2.26 on Ubuntu and Debian on x86_64:** not run on Ubuntu; on Debian only a test build was used.
+- **The edge, and files mounted into a container:** not covered on any system above. Run both steps with the next release, on every system.
 
 A system that is not listed may work if it meets [what the install guide needs](install.md#what-you-need), but we have not checked it.
 
