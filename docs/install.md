@@ -65,6 +65,8 @@ The script must run as root. Otherwise it prints `must run as root` and exits 1.
 
 With `--runner`, `check` also asks the bundle's helper about Docker (`docker_check`, from bundle v0.2.12). It prints `docker: API <version> (ok)`, adds `; shared networks need Docker 25 (API 1.44)` for Docker 20.10 to 24, prints `docker: API unknown, assumed 1.41 (ok); shared networks need Docker 25 (API 1.44)` when Docker gave no `API-Version` header, or prints `docker: API <version> (too old: needs Docker 20.10, API 1.41)`, `docker: not answering` or `docker: absent`. The helper's ping has its own 5 s deadline, and `check` runs it under `timeout 15` when the `timeout` command exists. When the policy has `images` or the edge on and Docker is not ok, `check` ends with `summary: check failed: <reason>` and exits 1. When the policy needs no Docker (for example the disabled template that `check` tests before `runner.toml` exists), the line is only a report and `check` still passes. A bundle without the helper prints `docker: present` or `docker: absent`.
 
+On a host with SELinux on, `check` prints one more line; see [SELinux hosts](#selinux-hosts).
+
 Leave `--runner` off when this host will not run catalog workloads.
 
 ## Install
@@ -83,6 +85,18 @@ Install creates the system user and group `bot-agent` (no home, no login shell),
 For a dev server, add `--insecure-dev` to both commands. That writes a drop-in that sets `BOT_AGENT_INSECURE_DEV=1`. Use it only with a loopback `ws://` URL.
 
 Leave `--runner` off when this host will not run catalog workloads.
+
+### SELinux hosts
+
+SUSE Linux Enterprise 16, Red Hat Enterprise Linux and its relatives turn SELinux on by default. Deploybot's service files hide or reopen Docker's socket, and SELinux stops systemd from doing that. So on a host with SELinux on, `install` and `upgrade` load one small SELinux module, `deploybot_agent`. It lets systemd mount over the socket. It gives the agent, programs and containers nothing, and the socket stays hidden from the agent. Without it the agent and the helper cannot start once Docker is installed.
+
+- `check` prints `selinux: enforcing; rule deploybot_agent: loaded`, or `missing (install adds it)`.
+- If `semodule` is missing or the module cannot be loaded while SELinux is enforcing, `install` and `upgrade` stop before they change anything. Install the package `policycoreutils`, then run the command again. With SELinux permissive this is only a warning.
+- Docker may be installed before or after the agent.
+- If you turn SELinux on after installing the agent, run `sudo ./install.sh install --runner` again.
+- `sudo semodule -l | grep deploybot_agent` shows the module. `install.sh remove` deletes it, unless it leaves deployed programs on the host: they need it to start. `rollback` keeps it.
+
+A host without SELinux (Debian and Ubuntu as shipped) is not touched, and `check` prints no SELinux line.
 
 ## Review the host policy
 
@@ -437,6 +451,7 @@ Both `is-active` commands print `active` when you installed the helper. Without 
 | The journal contains `bot-agent: could not persist enrollment`. The host works until the next restart. | `/etc/bot-agent` is not writable by group `bot-agent`, often because the mode is `0750`. The agent could not save its credential. | `sudo chown root:bot-agent /etc/bot-agent`, then `sudo chmod 1770 /etc/bot-agent`, then `sudo systemctl restart bot-agent`. Enrol again. |
 | `bot-agent: env file already has a credential`, then `enroll failed` | The host is already enrolled, or the env file still holds a credential. | `sudo systemctl stop bot-agent`, move `/etc/bot-agent/env` aside (do not delete it), then enrol again. |
 | `enroll failed: credential not persisted` (join-token enrol only; `--approve` returns after printing the link and never waits for a credential) | The installer timed out waiting for the agent to save its credential (up to 30 seconds). | Check that `/etc/bot-agent` is mode `1770` and owner `root:bot-agent`. Then read the journal for the server URL and the handshake. Enrol again only after the URL and the directory are right. |
+| `enroll failed: bot-agent.service did not start (226/NAMESPACE)`, or with another status | systemd could not start the agent. With `226/NAMESPACE` on an SELinux host, the rule in [SELinux hosts](#selinux-hosts) is missing. | Read `sudo journalctl -u bot-agent.service`. On an SELinux host, run `sudo ./install.sh check`, then `install` again if the rule is missing, and enrol again. |
 | `enroll failed: agent did not stay up. Run systemctl stop bot-agent, move /etc/bot-agent/env aside, then enroll again` | The agent did not stay active with `NRestarts` 0 after the credential was saved. | Run the two steps in that message, then enrol again. Keep the moved file. Do not delete it. |
 | The new host's name ends in `-2`, or a higher number | That hostname is already used in the project. A revoked host still holds its name. | The suffix is expected. Revoking the old host does not free the name. |
 | A deploy is refused and the console shows programs disabled | The API is older than v0.2.7 and the agent is v0.2.5 or later. The old API stores this agent's programs report as disabled. | Upgrade the API to v0.2.7 or later, or roll this host back with `sudo ./install.sh rollback`. |
@@ -457,7 +472,7 @@ sudo ./install.sh rollback
 
 A successful rollback prints `summary: rolled back` and the restored version.
 
-Remove stops the agent and the helper, and deletes their units and binaries. It keeps `/etc/bot-agent`. It leaves deployed units and containers in place. It prints `revoke the host in the console` and `summary: removed`.
+Remove stops the agent and the helper, and deletes their units and binaries. It keeps `/etc/bot-agent`. It leaves deployed units and containers in place. On an SELinux host it also removes the module `deploybot_agent`, unless it left programs in place. It prints `revoke the host in the console` and `summary: removed`.
 
 ```bash
 sudo ./install.sh remove
