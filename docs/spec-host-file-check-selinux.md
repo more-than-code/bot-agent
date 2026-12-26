@@ -1,6 +1,6 @@
 # Spec: host config files can be edited on SELinux hosts
 
-Rev 2, 2026-12-26 (a size-limited file for the error line; the named pipe of rev 1 failed on real SELinux hosts). DD q1t9 (DEF-20261225-editing-a-host-config-file-always-fails-q1t9). Tier 3: it changes how the root helper starts a command. One bot-agent PR. No agent-protocol, api-v1, `runner.toml`, installer, unit file or SELinux rule change. **Status: waits for Joe's approval.**
+Rev 2, 2026-12-26 (a size-limited file for the error line; the named pipe of rev 1 failed on real SELinux hosts). DD q1t9 (DEF-20261225-editing-a-host-config-file-always-fails-q1t9). Tier 3: it changes how the root helper starts a command. One bot-agent PR. No agent-protocol, api-v1, `runner.toml`, installer, unit file or SELinux rule change. **Status: approved by Joe on 2026-12-26 (decision card, "Approve the spec as written").**
 
 ## 1. Problem
 

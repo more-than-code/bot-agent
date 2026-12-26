@@ -70,10 +70,9 @@ type Sys struct {
 	// /var/lib/bot-agent-runner/edge when euid is 0; edge.apply and
 	// edge.status refuse otherwise. Never read from a request.
 	edgeStore string
-	// RunUnit runs /usr/bin/systemd-run with args (v1.18 host files):
-	// stdin nil is /dev/null. It returns the exit status and at most
-	// MaxStderr+1 bytes of stderr; err is set when there is no exit status.
-	RunUnit func(ctx context.Context, args []string, stdin *os.File) (int, []byte, error)
+	// RunUnit runs /usr/bin/systemd-run with args and returns the exit
+	// status; err is set when there is none.
+	RunUnit func(ctx context.Context, args []string) (int, error)
 	// hostFault, when set, fails a named host-file step ("dir_fsync",
 	// "rollback_write", "rollback_swap"). Only tests set it.
 	hostFault func(step string) error

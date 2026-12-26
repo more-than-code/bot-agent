@@ -5,8 +5,10 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
@@ -271,12 +273,11 @@ func (r *applyRun) prepare() []byte {
 
 // checkCandidate is steps 5 and 5b.
 func (r *applyRun) checkCandidate(ctx context.Context) []byte {
-	cand, err := r.t.openCandidate()
-	if err != nil {
-		return refuse(r.sys, programs.ReasonIO)
-	}
+	// systemd opens the candidate by path. openHostTarget found /etc and the
+	// directory root-owned and writable by root only, so nobody else can
+	// replace it.
+	cand := joinRoot(r.sys.Root, filepath.Join("etc", r.hf.Dir, r.t.candidate()))
 	code, stderr, runErr := runHostCmd(ctx, r.sys, r.hf.Check, r.hf, cand, hostfiles.CheckBudget, hostfiles.RunGrace)
-	_ = cand.Close()
 	if runErr != nil || code != 0 {
 		if errors.Is(runErr, errExecUnsafe) {
 			return r.reply(hostfiles.OutcomeForbiddenSpec, hostfiles.StageExec, "")
@@ -292,7 +293,7 @@ func (r *applyRun) checkCandidate(ctx context.Context) []byte {
 	if r.hf.Idle == nil || r.force {
 		return nil
 	}
-	code, _, runErr = runHostCmd(ctx, r.sys, r.hf.Idle, r.hf, nil, hostfiles.IdleBudget, hostfiles.RunGrace)
+	code, _, runErr = runHostCmd(ctx, r.sys, r.hf.Idle, r.hf, "", hostfiles.IdleBudget, hostfiles.RunGrace)
 	switch {
 	case errors.Is(runErr, errExecUnsafe):
 		return r.reply(hostfiles.OutcomeForbiddenSpec, hostfiles.StageExec, "")
@@ -375,7 +376,7 @@ func confirmUnit(ctx context.Context, sys Sys, hf policy.HostFile, settle int) v
 	deadline := sys.clock().Add(window)
 	if hf.Health != nil {
 		// The health call is bounded by the window itself, with no grace.
-		code, stderr, err := runHostCmd(ctx, sys, hf.Health, hf, nil, window, 0)
+		code, stderr, err := runHostCmd(ctx, sys, hf.Health, hf, "", window, 0)
 		if err == nil && code == 0 {
 			return verdict{ok: true}
 		}
@@ -423,32 +424,53 @@ func unitInvocation(ctx context.Context, sys Sys, unit string) (string, string, 
 // errExecUnsafe is an executable that failed SafeExec right before a run.
 var errExecUnsafe = errors.New("exec unsafe")
 
+// runIDRE is a run's random id, the last part of its unit and error file
+// names. It has no "-", so one file's name is never a prefix of another's.
+var runIDRE = regexp.MustCompile(`^[0-9a-f]{16}$`)
+
 // runHostCmd runs argv as the file's run_as in a transient systemd-run
-// unit (spec §2.4, rev 1a A3). stdin nil is /dev/null. The executable is
-// checked again right before the run. The unit's RuntimeMaxSec is budget;
-// systemd-run is killed grace later. err is set when no exit status was
+// unit (spec §2.4, rev 1a A3). stdin is the path systemd opens as the
+// command's input; "" is /dev/null. The caller holds the unit lock. The
+// executable is checked again right before the run. The unit's RuntimeMaxSec
+// is budget; systemd-run is killed grace later. It returns the exit status
+// and at most MaxStderr+1 bytes of stderr, so the caller can tell an
+// oversized stderr from one line. err is set when no exit status was
 // obtained, including the budget running out.
-func runHostCmd(ctx context.Context, sys Sys, argv []string, hf policy.HostFile, stdin *os.File, budget, grace time.Duration) (int, []byte, error) {
+func runHostCmd(ctx context.Context, sys Sys, argv []string, hf policy.HostFile, stdin string, budget, grace time.Duration) (int, []byte, error) {
 	if sys.RunUnit == nil {
 		return -1, nil, errors.New("systemd-run")
 	}
 	if !policy.SafeExec(sys.execFS, argv[0]) {
 		return -1, nil, errExecUnsafe
 	}
-	args, err := hostRunArgs(hf, budget, argv)
+	var rnd [8]byte
+	if _, err := rand.Read(rnd[:]); err != nil {
+		return -1, nil, err
+	}
+	id := hex.EncodeToString(rnd[:])
+	errFile, err := hostErrFile(sys, hf.Name, id)
 	if err != nil {
 		return -1, nil, err
 	}
+	defer func() {
+		_ = os.Remove(errFile.Name())
+		_ = errFile.Close()
+	}()
 	cctx, cancel := context.WithTimeout(ctx, budget+grace)
 	defer cancel()
-	code, stderr, err := sys.RunUnit(cctx, args, stdin)
+	code, err := sys.RunUnit(cctx, hostRunArgs(hf, budget, id, stdin, errFile.Name(), argv))
 	if err == nil && cctx.Err() != nil {
 		err = cctx.Err()
+	}
+	stderr, rerr := io.ReadAll(io.NewSectionReader(errFile, 0, hostfiles.MaxStderr+1))
+	if err == nil && rerr != nil {
+		return -1, nil, rerr
 	}
 	return code, stderr, err
 }
 
 // sandboxProps are the transient unit's properties (spec §2.4, rev 1a A3).
+// LimitFSIZE bounds the error file, which is in memory (/run).
 var sandboxProps = []string{
 	"NoNewPrivileges=yes",
 	"ProtectSystem=strict",
@@ -462,6 +484,7 @@ var sandboxProps = []string{
 	"RestrictSUIDSGID=yes",
 	"LockPersonality=yes",
 	"LimitCORE=0",
+	"LimitFSIZE=16M",
 	"TimeoutStopSec=2",
 	"MemoryMax=256M",
 	"TasksMax=64",
@@ -471,19 +494,20 @@ var sandboxProps = []string{
 }
 
 // hostRunArgs is the systemd-run argument vector. The unit name carries the
-// file name and 8 random bytes so it is recognisable and never collides
-// with a catalog unit.
-func hostRunArgs(hf policy.HostFile, budget time.Duration, argv []string) ([]string, error) {
+// file name and the random id, so it is recognisable and never collides
+// with a catalog unit. systemd opens stdin and stderr by path (never
+// --pipe: SELinux refuses descriptors handed over D-Bus).
+func hostRunArgs(hf policy.HostFile, budget time.Duration, id, stdin, stderr string, argv []string) []string {
 	secs := int((budget + time.Second - 1) / time.Second)
 	if secs < 1 {
 		secs = 1
 	}
-	var rnd [8]byte
-	if _, err := rand.Read(rnd[:]); err != nil {
-		return nil, err
+	input := "null"
+	if stdin != "" {
+		input = "file:" + stdin
 	}
 	out := []string{
-		"--wait", "--pipe", "--collect", "--quiet",
+		"--wait", "--collect", "--quiet",
 		"--uid=" + strconv.FormatUint(uint64(hf.RunAs.UID), 10),
 		"--gid=" + strconv.FormatUint(uint64(hf.RunAs.GID), 10),
 	}
@@ -491,11 +515,14 @@ func hostRunArgs(hf policy.HostFile, budget time.Duration, argv []string) ([]str
 		out = append(out, "-p", p)
 	}
 	out = append(out,
+		"-p", "StandardInput="+input,
+		"-p", "StandardOutput=null",
+		"-p", "StandardError=file:"+stderr,
 		"-p", "RuntimeMaxSec="+strconv.Itoa(secs),
-		"--unit="+hostfiles.UnitPrefix+hf.Name+"-"+hex.EncodeToString(rnd[:]),
+		"--unit="+hostfiles.UnitPrefix+hf.Name+"-"+id,
 		"--",
 	)
-	return append(out, argv...), nil
+	return append(out, argv...)
 }
 
 // oneLine accepts at most MaxStderr bytes holding exactly one non-empty
