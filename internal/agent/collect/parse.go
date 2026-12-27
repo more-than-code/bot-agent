@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -181,9 +182,15 @@ type DiskIO struct {
 	WriteBytes uint64
 }
 
+// ploopPart matches a partition of an OpenVZ disk; the group is the disk.
+var ploopPart = regexp.MustCompile(`^(ploop\d+)p\d+$`)
+
 // ParseDiskstats keeps whole disks only. Sectors are 512 bytes, per the kernel.
+// A ploopN with partitions counts what its partitions did (agent-protocol
+// v1.40): on us1 its own line showed four times the writes of its only one.
 func ParseDiskstats(data string) ([]DiskIO, error) {
 	var out []DiskIO
+	parts := map[string]DiskIO{}
 	sc := bufio.NewScanner(strings.NewReader(data))
 	for sc.Scan() {
 		f := strings.Fields(sc.Text())
@@ -191,7 +198,8 @@ func ParseDiskstats(data string) ([]DiskIO, error) {
 			continue
 		}
 		name := f[2]
-		if !protocol.WholeDisk.MatchString(name) {
+		part := ploopPart.FindStringSubmatch(name)
+		if part == nil && !protocol.WholeDisk.MatchString(name) {
 			continue
 		}
 		rsect, err := strconv.ParseUint(f[5], 10, 64)
@@ -202,7 +210,17 @@ func ParseDiskstats(data string) ([]DiskIO, error) {
 		if err != nil {
 			return nil, err
 		}
+		if part != nil {
+			sum := parts[part[1]]
+			parts[part[1]] = DiskIO{Name: part[1], ReadBytes: sum.ReadBytes + rsect*512, WriteBytes: sum.WriteBytes + wsect*512}
+			continue
+		}
 		out = append(out, DiskIO{Name: name, ReadBytes: rsect * 512, WriteBytes: wsect * 512})
+	}
+	for i, d := range out {
+		if sum, ok := parts[d.Name]; ok {
+			out[i] = sum
+		}
 	}
 	return out, nil
 }

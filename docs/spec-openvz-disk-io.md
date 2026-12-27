@@ -1,6 +1,6 @@
 # Spec: disk reads and writes from OpenVZ hosts (agent-protocol v1.40)
 
-**Status:** Draft rev 1, 2026-12-27. Waits for Joe's approval; no code before it.
+**Status:** Rev 1, approved by Joe 2026-12-27 ("Approve the plan"). Claims agent-protocol v1.40.
 **Item:** Defect Drainer DEF-20261227-disk-io-chart-stays-empty-on-openvz-host-4ggu.
 **Tier:** 3 (agent-protocol change; both repos). No api-v1 change, no migration, no helper, installer or `runner.toml` change.
 
@@ -41,7 +41,7 @@ The console needs no change: once samples arrive the chart draws them, and until
 | new | new | the chart fills |
 
 **Release:** either order works. The chart fills once both are live.
-**Rollback:** either side can go back alone. After a server rollback the agent reconnects, gets no key and stops sending `ploopN`. Stored samples stay valid.
+**Rollback:** either side can go back alone. After a server rollback the agent reconnects, gets no key and stops sending `ploopN`; it also takes them out of batches it had kept to send again, so the rest of those batches is accepted. Stored samples stay valid.
 
 ## Not included
 

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"runtime"
+	"slices"
 	"time"
 
 	"github.com/coder/websocket"
@@ -165,6 +166,7 @@ func (a *agent) steady(ctx context.Context, c *websocket.Conn) error {
 	a.markUpgradeSent(upgradeSeq)
 	a.offset = serverNow.Sub(a.opt.Now())
 	a.bo.Reset()
+	a.ploopDisks = okf.PloopDisks
 	a.pingEvery = time.Duration(protocol.Heartbeat(okf.HeartbeatSec)) * time.Second
 	filtered := services
 	if !complete {
@@ -445,7 +447,11 @@ func (a *agent) replay(ctx context.Context, w *writer) error {
 		return err
 	}
 	for _, it := range items {
-		if err := w.SendRaw(ctx, it.Frame); err != nil {
+		frame := []byte(it.Frame)
+		if !a.ploopDisks {
+			frame = withoutPloop(frame)
+		}
+		if err := w.SendRaw(ctx, frame); err != nil {
 			return err
 		}
 	}
@@ -459,6 +465,9 @@ func (a *agent) sendMetrics(ctx context.Context, w *writer, host, procs bool, he
 		hs, _, err := a.col.SampleHost(now)
 		if err != nil {
 			a.opt.Log.Printf("bot-agent: collect host")
+		}
+		if !a.ploopDisks {
+			hs = slices.DeleteFunc(hs, func(s protocol.Sample) bool { return protocol.PloopDisk(s.M, s.Tags) })
 		}
 		samples = append(samples, hs...)
 	}
