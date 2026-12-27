@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/more-than-code/bot-agent/internal/agent/agentupgrade"
@@ -15,7 +16,7 @@ import (
 
 const (
 	Version      = 1
-	AgentVersion = "0.2.27"
+	AgentVersion = "0.2.28"
 	MaxFrame     = 1 << 20
 	MaxSamples   = 5000
 	CmdlineMax   = 1024
@@ -25,7 +26,14 @@ const (
 var NamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
 
 // WholeDisk matches the diskio name allowlist (whole disks, not partitions).
-var WholeDisk = regexp.MustCompile(`^(?:mmcblk\d+|nvme\d+n\d+|sd[a-z]+|vd[a-z]+)$`)
+// ploopN is an OpenVZ container's disk (v1.40); see PloopDisk.
+var WholeDisk = regexp.MustCompile(`^(?:mmcblk\d+|nvme\d+n\d+|sd[a-z]+|vd[a-z]+|ploop\d+)$`)
+
+// PloopDisk reports a diskio sample of an OpenVZ disk. A server before v1.40
+// refuses the whole batch over one, so it is sent only after hello_ok.ploop_disks.
+func PloopDisk(m string, tags map[string]string) bool {
+	return m == "diskio" && strings.HasPrefix(tags["name"], "ploop")
+}
 
 // Capabilities is the phase-1 hello set. metrics covers host_snapshot;
 // probe covers probe_health. "programs" is added by the daemon only when
@@ -493,6 +501,9 @@ type HelloOK struct {
 	// Org is the slug of the org that owns the host (v1.32). Older
 	// servers omit it.
 	Org string `json:"org,omitempty"`
+	// PloopDisks says that the server takes diskio samples named ploopN
+	// (v1.40). Older servers omit it.
+	PloopDisks bool `json:"ploop_disks,omitempty"`
 }
 
 // ServerError is error_code unauthenticated or forbidden. Message is never logged.

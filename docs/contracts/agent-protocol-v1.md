@@ -75,7 +75,7 @@ Server → agent: `{"v":1,"type":"metrics_ack","batch_id":"<uuid>"}`. It is sent
 | `cpu` | `cpu` (only `cpu-total`) | `usage_user`, `usage_system`, `usage_idle`, `usage_iowait` (float %) |
 | `mem` | — | `total`, `available`, `used` (int bytes), `used_percent` (float) |
 | `disk` | `path`, `fstype` | `total`, `used`, `free` (int bytes), `used_percent` (float) |
-| `diskio` | `name` (whole disks only: `mmcblkN`, `nvmeXnY`, `sdX`, `vdX`) | `read_bytes`, `write_bytes` (int, cumulative) |
+| `diskio` | `name` (whole disks only: `mmcblkN`, `nvmeXnY`, `sdX`, `vdX`, and since v1.40 `ploopN`) | `read_bytes`, `write_bytes` (int, cumulative) |
 | `net` | `interface` (not `lo`) | `bytes_recv`, `bytes_sent` (int, cumulative) |
 | `system` | — | `load1`, `load5`, `load15` (float), `uptime` (int s), `n_cpus` (int) |
 | `temp` | `sensor` | `celsius` (float) |
@@ -895,3 +895,10 @@ A value-only env change used to be reported `unchanged` (rule 11 compares digest
 3. No serial number, machine id, address or cloud account is read or sent.
 4. The server checks every field again and turns a bad one into null; bad specs never refuse the hello. A hello with no `specs`, or null, leaves the stored ones alone.
 5. Old agent, new server: the specs stay unknown. New agent, old server: the server ignores the field.
+
+## v1.40 disk reads and writes from OpenVZ hosts (2026-12-27, approved spec `docs/spec-openvz-disk-io.md`, Joe "Approve the plan"; Defect Drainer DEF-20261227-disk-io-chart-stays-empty-on-openvz-host-4ggu; additive, gated; no api-v1 change; no release order; agent only, no helper, `runner.toml` or installer change; server side in server v0.2.66 (bot-control-plane PR #335); agent side (bot-agent PR #94) in bot-agent v0.2.28)
+
+1. **`diskio`** `name` also allows `ploopN` (`^ploop\d+$`), the disk of an OpenVZ container. A partition (`ploopNpM`) is still refused.
+2. **Counters:** for a `ploopN` with partition lines in `/proc/diskstats`, `read_bytes` and `write_bytes` are the sums of its partitions; without one, the disk's own line. Other disks are unchanged.
+3. **Gate:** `hello_ok` gains a top-level `"ploop_disks": true`, always sent by a v1.40 server. The agent sends `ploopN` samples only on a connection whose `hello_ok` had it, and takes them out of stored batches that it sends again on one that had not.
+4. Old agent, new server: the key is ignored. New agent, old server: no `ploopN` sample, so no batch is refused.

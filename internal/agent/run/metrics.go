@@ -1,8 +1,11 @@
 package run
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -142,4 +145,34 @@ func fitFrames(chunks [][]protocol.Sample) ([][]protocol.Sample, error) {
 		}
 	}
 	return out, nil
+}
+
+// withoutPloop drops the ploopN samples from a stored metrics frame: the
+// server it now goes to may be older than the one it was made for (v1.40).
+// Every other sample keeps its bytes.
+func withoutPloop(raw []byte) []byte {
+	if !bytes.Contains(raw, []byte(`"ploop`)) {
+		return raw
+	}
+	var f struct {
+		V       int               `json:"v"`
+		Type    string            `json:"type"`
+		BatchID string            `json:"batch_id"`
+		Samples []json.RawMessage `json:"samples"`
+	}
+	if json.Unmarshal(raw, &f) != nil {
+		return raw
+	}
+	f.Samples = slices.DeleteFunc(f.Samples, func(s json.RawMessage) bool {
+		var head struct {
+			M    string            `json:"m"`
+			Tags map[string]string `json:"tags"`
+		}
+		return json.Unmarshal(s, &head) == nil && protocol.PloopDisk(head.M, head.Tags)
+	})
+	out, err := json.Marshal(f)
+	if err != nil {
+		return raw
+	}
+	return out
 }
