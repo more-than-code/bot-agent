@@ -15,7 +15,7 @@ import (
 
 const (
 	Version      = 1
-	AgentVersion = "0.2.26"
+	AgentVersion = "0.2.27"
 	MaxFrame     = 1 << 20
 	MaxSamples   = 5000
 	CmdlineMax   = 1024
@@ -338,6 +338,25 @@ type Hello struct {
 	// LastUpgrade is the helper's last upgrade result (agent-protocol
 	// v1.20 item 2), or null. It is always sent.
 	LastUpgrade *agentupgrade.Result `json:"last_upgrade"`
+	// Specs is what the host is made of (v1.39). It is always sent.
+	Specs *HostSpecs `json:"specs"`
+}
+
+// MaxSpecText is the longest text of HostSpecs, in characters.
+const MaxSpecText = 128
+
+// HostSpecs is hello.specs (agent-protocol v1.39). A nil field is one the
+// host could not tell.
+type HostSpecs struct {
+	Machine  *string `json:"machine"`
+	CPUModel *string `json:"cpu_model"`
+	CPUs     *int    `json:"cpus"`
+	CPUMHz   *int    `json:"cpu_mhz"`
+	// MemoryBytes is MemTotal, what the memory percentage is measured
+	// against.
+	MemoryBytes *int64  `json:"memory_bytes"`
+	OSName      *string `json:"os_name"`
+	Kernel      *string `json:"kernel"`
 }
 
 // AgentUpgradeResult is the v1.20 agent_upgrade_result frame (item 3).

@@ -70,6 +70,9 @@ type Sys struct {
 	// /var/lib/bot-agent-runner/edge when euid is 0; edge.apply and
 	// edge.status refuse otherwise. Never read from a request.
 	edgeStore string
+	// setLabel sets an open file's SELinux label. Nil is the kernel call;
+	// only tests set it.
+	setLabel func(fd int, label string) error
 	// RunUnit runs /usr/bin/systemd-run with args and returns the exit
 	// status; err is set when there is none.
 	RunUnit func(ctx context.Context, args []string) (int, error)

@@ -38,6 +38,9 @@ type store struct {
 	fileUID int
 	fileGID int
 	plant   func(dirfd int) error
+	// label makes an open file usable by containers on an SELinux host.
+	// Nil elsewhere.
+	label func(fd int)
 }
 
 func (sys Sys) storeRoot() (string, bool) {
@@ -89,6 +92,7 @@ func openEntryStore(sys Sys, required bool) (*store, string) {
 		}
 		return nil, programs.ReasonDocker
 	}
+	st.label = sys.labeler()
 	if sys.fileCheck != nil {
 		st.fileUID = sys.fileCheck.uid
 		st.fileGID = sys.fileCheck.gid
@@ -331,6 +335,9 @@ func (s *store) writeFile(dirfd int, name string, content []byte) error {
 	}
 	if err := syscall.Fchmod(fd, 0444); err != nil {
 		return err
+	}
+	if s.label != nil {
+		s.label(fd)
 	}
 	if err := syscall.Fsync(fd); err != nil {
 		return err

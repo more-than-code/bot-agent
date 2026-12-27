@@ -40,7 +40,7 @@ TCP and HTTP health checks configured in Deploybot run locally on the host again
 
 ## Install and upgrade
 
-A release bundle contains `install.sh`, `SHA256SUMS`, `bot-agent-vX-linux-{amd64,arm64}`, `bot-agent-runner-vX-linux-{amd64,arm64}`, and `units/`. The script installs only files from that directory. It does not download anything. Run it as root on a Debian-family host with systemd:
+A release bundle contains `install.sh`, `SHA256SUMS`, `bot-agent-vX-linux-{amd64,arm64}`, `bot-agent-runner-vX-linux-{amd64,arm64}`, and `units/`. The script installs only files from that directory. It does not download anything. Run it as root on a Linux host with systemd ([systems and versions tested](docs/tested-systems.md)):
 
 ```bash
 sudo ./install.sh check

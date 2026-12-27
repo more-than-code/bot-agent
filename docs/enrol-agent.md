@@ -7,7 +7,7 @@ By default the agent prepares each command and the user runs it on the host. The
 ## Before you start
 
 - The user needs an organization and a project in the Deploybot console. If the user is an org owner or admin, you can propose a new project with the MCP tool `propose_setup`, and they approve it in the console. Do not propose access for a host that is not enrolled yet: an org owner or admin chooses its project access when they approve the host in the console (step 6).
-- The host: Linux with systemd, `x86_64` or `aarch64`, Debian family, and root (sudo). Docker Engine 20.10 or later if it will run catalog images.
+- The host: Linux with systemd, `x86_64` or `aarch64`, and root (sudo). The exact systems and versions tested are in [Tested systems](https://github.com/more-than-code/bot-agent/blob/main/docs/tested-systems.md); if the host is not one of them, tell the user it has not been tested before you start. Docker Engine 20.10 or later if it will run catalog images.
 - A terminal on the host for the user: their own SSH session (`ssh -t <host>`), the host's console, or their cloud provider's browser terminal. Deploybot has no access to a host before it is enrolled.
 
 ## Who runs the commands
@@ -19,7 +19,7 @@ Deploybot never gets that access: from then on, deploys go through Deploybot, wh
 
 ## Rules
 
-- Never approve the host yourself. Only the user opens the `approve:` link.
+- Never approve the host yourself. Only the user opens the `approve:` link or the link from `request_host_approval`.
 - Never print or copy `/etc/bot-agent/env`; it holds the host credential.
 - Never ask for or handle the user's password. If sudo needs one, only the user runs the sudo steps, in their own terminal.
 - Never choose or guess the server URL. Use only the URL from Deploybot MCP `list_orgs` (`enrol_server_url`), from the user's console instructions, or, on the hosted service, `wss://api.deploybot.dev` (step 6).
@@ -91,6 +91,8 @@ Every command runs on the host unless the step says otherwise. In them, replace 
    sudo ~/bot-agent-install/bot-agent-v<version>/install.sh enroll --server '<server URL>' --runner --approve
    ```
    (no `--runner` when step 4 left it out). It ends with an `approve:` line and `summary: waiting for approval …`. Tell the user to open the `approve:` link exactly as printed (if you ran the command, give them the link): open it signed in to the Deploybot console, check the host name and address are this host, choose the organization and the project access, and tap **Approve host**. Never approve it yourself. When they have approved it, they run `sudo ~/bot-agent-install/bot-agent-v<version>/install.sh check` (if you run the commands, run it every 30 seconds or so, at most for 15 minutes): `enroll pending …` means not yet; `enrolled: org <slug>` means enrolled: tell the user the organization it names and ask them to confirm it is theirs (if not, stop: someone else approved it, and the fix is `install.sh remove` and enrolling again), then go to step 7; `enroll denied` or `enroll expired` means stop and ask the user whether to run the enrol command again. If the command fails with `this server does not support approval enrol; use a join token`, the server is older than approval enrol: stop and tell the user. A loopback dev server (`ws://127.0.0.1:<port>`) also needs `--insecure-dev`.
+
+   **One link instead of the `approve:` line,** also for several hosts at once: if you are connected to Deploybot over MCP, it has the tool `request_host_approval`, and the user is an owner or admin of the organization, run the enrol command on every host first. Then call `request_host_approval` once with the organization, the codes (the `XXXX-XXXX` at the end of each `approve:` line), and the project and access level the user wants, and give the user that link in place of the `approve:` lines, with each host's name and code under it. Pass only codes from enrol commands you ran here or that the user pasted to you. The user checks the hosts on one page and approves them together; the tool approves nothing. The hosts then wait up to 60 minutes from when each first asked, although `check` goes on printing the first, earlier time. `get_host_approval_request` shows which are approved and enrolled; still run `check` on each host as above. Without the tool, or if it is refused, use the `approve:` links.
 
 7. **Verify and finish** once `check` shows the host enrolled:
    1. `sudo systemctl is-active bot-agent bot-agent-runner.socket` prints `active` once per unit (only `bot-agent` without `--runner`). With the Deploybot MCP server, `list_hosts` for the project shows the host online; otherwise ask the user to check the Hosts tab.

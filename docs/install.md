@@ -8,7 +8,7 @@ The installer copies files only from the bundle. It does not download anything. 
 
 ## What you need
 
-- A Linux host with systemd, and root on that host. `uname -m` must print `x86_64` or `aarch64`. The installer calls these `amd64` and `arm64`. It is written for a Debian-family host.
+- A Linux host with systemd, and root on that host. `uname -m` must print `x86_64` or `aarch64`. The installer calls these `amd64` and `arm64`. [Tested systems](tested-systems.md) lists the exact systems and versions it was tested on: SUSE Linux Enterprise Server, AlmaLinux, Ubuntu and Debian, on both `x86_64` and `aarch64`.
 - A terminal on the host. From your own machine, `ssh -t <host>` gives you one, so sudo can ask for your password.
 - Docker on the host, if it will run catalog images or the edge: Docker Engine 20.10 or later (API 1.41). Shared networks need Docker 25 or later (API 1.44). The agent uses the newest API version both sides speak, up to 1.47. A host that runs programs only does not need Docker.
 - An organization and a project in the console. The host joins your organization; each project then gets `metrics` or `deploy` access to it from an org owner or admin. These are set in the console. An org owner or admin's AI agent can also propose a new project, or a project's access to a host that is already enrolled, with the MCP tool `propose_setup`; they approve it in the console. Approving a new host is done in the console only.
@@ -94,6 +94,7 @@ SUSE Linux Enterprise 16, Red Hat Enterprise Linux and its relatives turn SELinu
 - If `semodule` is missing or the module cannot be loaded while SELinux is enforcing, `install` and `upgrade` stop before they change anything. Install the package `policycoreutils`, then run the command again. With SELinux permissive this is only a warning.
 - Docker may be installed before or after the agent.
 - If you turn SELinux on after installing the agent, run `sudo ./install.sh install --runner` again.
+- The helper labels its own edge directory and the files it mounts into containers as container content (`container_file_t`), so the edge and containers can read them. It is the label all containers share: SELinux does not keep one container away from a file mounted into another. What keeps them apart is that a container sees only its own mounts, and that the helper's directories are root only. A relabel of `/var/lib` (`restorecon -F`, `fixfiles`) undoes this: the edge gets its label back at its next apply, and a container's files at its next deploy.
 - `sudo semodule -l | grep deploybot_agent` shows the module. `install.sh remove` deletes it, unless it leaves deployed programs on the host: they need it to start. `rollback` keeps it.
 
 A host without SELinux (Debian and Ubuntu as shipped) is not touched, and `check` prints no SELinux line.

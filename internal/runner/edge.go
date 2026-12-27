@@ -579,6 +579,12 @@ func openEdgeStore(sys Sys, create bool) (*store, string) {
 		}
 		return nil, storeCode(err)
 	}
+	st.label = sys.labeler()
+	// Caddy makes its admin socket in this directory. Labelling it on every
+	// apply also repairs one an older version made.
+	if create && st.label != nil {
+		st.label(st.fd)
+	}
 	return st, ""
 }
 
