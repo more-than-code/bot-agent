@@ -38,6 +38,8 @@ type Server struct {
 	HelloHostID string
 	// Org, when set, is hello_ok.org (v1.32).
 	Org string
+	// PloopDisks is hello_ok.ploop_disks (v1.40).
+	PloopDisks bool
 	// Now, when set, is the clock for hello_ok.server_time.
 	Now func() time.Time
 	// RedirectTo, when set, answers every request with 302 and does not upgrade.
@@ -430,7 +432,7 @@ func (s *Server) serveSession(w *wsWriter) {
 			_ = w.write(ctx, protocol.HelloOK{
 				V: protocol.Version, Type: "hello_ok", HostID: hostID,
 				HeartbeatSec: s.Heartbeat, ServerTime: protocol.FormatTime(now),
-				Config: s.Config, Org: s.Org,
+				Config: s.Config, Org: s.Org, PloopDisks: s.PloopDisks,
 			})
 			w.readyOnce.Do(func() { close(w.ready) })
 		case "ping":

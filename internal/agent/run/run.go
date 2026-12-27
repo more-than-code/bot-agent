@@ -314,7 +314,10 @@ type agent struct {
 	dockerPending []protocol.Sample
 	// autoLines is config.auto_action_lines (v1.29 item 4): auto_action
 	// frames carry the log tail only while it is true.
-	autoLines   bool
+	autoLines bool
+	// ploopDisks is this connection's hello_ok.ploop_disks (v1.40). Only the
+	// session goroutine touches it.
+	ploopDisks  bool
 	pending     pendingTasks
 	inflight    inflight
 	taskSlots   chan struct{}
