@@ -896,7 +896,7 @@ A value-only env change used to be reported `unchanged` (rule 11 compares digest
 4. The server checks every field again and turns a bad one into null; bad specs never refuse the hello. A hello with no `specs`, or null, leaves the stored ones alone.
 5. Old agent, new server: the specs stay unknown. New agent, old server: the server ignores the field.
 
-## v1.40 disk reads and writes from OpenVZ hosts (2026-12-27, approved spec `docs/spec-openvz-disk-io.md`, Joe "Approve the plan"; Defect Drainer DEF-20261227-disk-io-chart-stays-empty-on-openvz-host-4ggu; additive, gated; no api-v1 change; no release order; agent only, no helper, `runner.toml` or installer change)
+## v1.40 disk reads and writes from OpenVZ hosts (2026-12-27, approved spec `docs/spec-openvz-disk-io.md`, Joe "Approve the plan"; Defect Drainer DEF-20261227-disk-io-chart-stays-empty-on-openvz-host-4ggu; additive, gated; no api-v1 change; no release order; agent only, no helper, `runner.toml` or installer change; server side in server v0.2.66 (bot-control-plane PR #335); agent side (bot-agent PR #94) in bot-agent v0.2.28)
 
 1. **`diskio`** `name` also allows `ploopN` (`^ploop\d+$`), the disk of an OpenVZ container. A partition (`ploopNpM`) is still refused.
 2. **Counters:** for a `ploopN` with partition lines in `/proc/diskstats`, `read_bytes` and `write_bytes` are the sums of its partitions; without one, the disk's own line. Other disks are unchanged.
