@@ -119,6 +119,7 @@ func (a *agent) steady(ctx context.Context, c *websocket.Conn) error {
 		Services:         services,
 		ServicesComplete: complete,
 		LastUpgrade:      lastUpgrade,
+		Specs:            a.col.Specs(),
 	}
 	w := &writer{c: c, onSend: a.opt.OnSend}
 	if err := w.Send(ctx, hello); err != nil {
