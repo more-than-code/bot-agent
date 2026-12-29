@@ -447,3 +447,32 @@ func TestImageRejectCause(t *testing.T) {
 		t.Fatalf("%s: %v", b, err)
 	}
 }
+
+// The same reasons go out for a task that handleTask refuses before it is
+// admitted, which is where every refusal of a new frame happens.
+func TestHandleTaskSendsRejectReason(t *testing.T) {
+	good := fileTask(t, false, nil)
+	for name, tc := range map[string]struct {
+		projects           []string
+		spec               []byte
+		code, cause, field string
+	}{
+		"policy_denied": {[]string{"mohiguide"}, good, "policy_denied", "project", ""},
+		"bad_spec":      {[]string{"acme"}, []byte(`{}`), "bad_spec", "", "project"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a, h, _, _ := imageRun(t)
+			a.policy.Projects = tc.projects
+			var sent []any
+			w := &writer{onSend: func(v any) error { sent = append(sent, v); return errCaptured }}
+			a.handleTask(context.Background(), w, taskFrame(t, imageTask("image_deploy", tc.spec, 120)))
+			if len(sent) != 1 || len(h.Calls()) != 0 {
+				t.Fatalf("sent %+v, helper %v", sent, h.Calls())
+			}
+			rej, _ := sent[0].(protocol.TaskReject)
+			if rej.Type != "task_reject" || rej.TaskID != "task-1" || rej.ErrorCode != tc.code || rej.Cause != tc.cause || rej.Field != tc.field {
+				t.Fatalf("%+v", rej)
+			}
+		})
+	}
+}
