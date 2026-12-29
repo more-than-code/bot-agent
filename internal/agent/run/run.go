@@ -70,6 +70,9 @@ type Options struct {
 	// Interfaces reads one network interface (v1.34). Nil is the kernel;
 	// only tests set it.
 	Interfaces privateaddr.Lookup
+	// AskRegion asks a cloud provider which region the host is in (v1.41).
+	// Nil is the provider's own address; only tests set it.
+	AskRegion func(ctx context.Context, provider string) string
 	// MachineID is the file whose contents feed the container host label.
 	// Empty means /etc/machine-id. Tests set a fixture path.
 	MachineID string
@@ -95,6 +98,9 @@ func (o Options) withDefaults() Options {
 	}
 	if o.Log == nil {
 		o.Log = log.Default()
+	}
+	if o.AskRegion == nil {
+		o.AskRegion = askRegion
 	}
 	if o.ProcRoot == "" {
 		o.ProcRoot = "/proc"
@@ -275,6 +281,7 @@ type agent struct {
 	host   string
 	spool  *spool.Spool
 	col    *collect.Collector
+	region string // what the provider answered, "" until it has
 	policy policy.Policy
 	bo     conn.Backoff
 

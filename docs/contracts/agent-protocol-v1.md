@@ -902,3 +902,11 @@ A value-only env change used to be reported `unchanged` (rule 11 compares digest
 2. **Counters:** for a `ploopN` with partition lines in `/proc/diskstats`, `read_bytes` and `write_bytes` are the sums of its partitions; without one, the disk's own line. Other disks are unchanged.
 3. **Gate:** `hello_ok` gains a top-level `"ploop_disks": true`, always sent by a v1.40 server. The agent sends `ploopN` samples only on a connection whose `hello_ok` had it, and takes them out of stored batches that it sends again on one that had not.
 4. Old agent, new server: the key is ignored. New agent, old server: no `ploopN` sample, so no batch is refused.
+
+## v1.41 where the host runs (2026-12-29, approved spec `docs/spec-host-provider.md` in bot-control-plane, Joe "Approve as written"; Defect Drainer DEF-20261229-show-each-host-s-cloud-provider-and-loca-68t1; additive; with api-v1 v1.132; no release order; agent only, no helper, `runner.toml` or installer change; server side in server v0.2.71 (bot-control-plane PR #393); agent side (bot-agent PRs #99 and #100) in bot-agent v0.2.29)
+
+1. **`hello.specs`** gains `provider` and `region`, always sent. `provider` is `aws`, `gcp`, `azure`, `alibaba`, `other` (the machine names its hardware and is at none of these) or null (it cannot tell). `region` is the provider's own code, `^[a-z0-9-]{1,64}$`, or null.
+2. **Sources:** `provider` from the firmware's texts of v1.39 item 2, and for Microsoft also `chassis_asset_tag`. `region` from that provider's own information address, which answers only inside it. A host at none of the four asks nothing. The addresses are fixed; no proxy, no redirect, at most 1 KB of answer and 4 KB of headers, 2 seconds in all, before the socket is opened. The answer is kept until the agent restarts; a failure is null and is asked again at the next connect.
+3. Beside v1.39 item 3: only the region is asked for. Google answers with the zone's full name, which holds the project's number; the agent cuts it down to the region at once and never keeps, logs or sends the rest.
+4. The server checks both and turns a bad one into null; the other specs stay.
+5. Old agent, new server: provider and region stay unknown. New agent, old server: the server ignores the two keys.

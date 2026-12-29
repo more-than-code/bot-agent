@@ -21,12 +21,14 @@ const (
 
 // Specs reads what the host is made of (agent-protocol v1.39). A fact that
 // cannot be read is nil. It never reads a serial number or the machine id.
+// Region stays nil: the firmware does not hold it.
 func (c *Collector) Specs() *protocol.HostSpecs {
 	proc := func(name string, limit int64) string { return readCapped(filepath.Join(c.roots.Proc, name), limit) }
 	s := &protocol.HostSpecs{
-		Machine: specText(c.machine()),
-		OSName:  specText(c.osName()),
-		Kernel:  specText(proc("sys/kernel/osrelease", maxSpecFile)),
+		Machine:  specText(c.machine()),
+		Provider: specText(c.provider()),
+		OSName:   specText(c.osName()),
+		Kernel:   specText(proc("sys/kernel/osrelease", maxSpecFile)),
 	}
 	model, mhz := parseCPUInfo(proc("cpuinfo", maxCPUInfo))
 	s.CPUModel = specText(model)
@@ -49,14 +51,7 @@ func (c *Collector) Specs() *protocol.HostSpecs {
 // machine is the maker and model from the firmware, else the board name of a
 // device tree, such as a Raspberry Pi's.
 func (c *Collector) machine() string {
-	dmi := func(name string) string {
-		s := strings.TrimSpace(readCapped(filepath.Join(c.roots.Sys, "class/dmi/id", name), maxSpecFile))
-		if firmwareFiller[strings.ToLower(s)] {
-			return ""
-		}
-		return s
-	}
-	vendor, product := dmi("sys_vendor"), dmi("product_name")
+	vendor, product := c.dmi("sys_vendor"), c.dmi("product_name")
 	switch {
 	case vendor == "" && product == "":
 		return strings.TrimRight(readCapped(filepath.Join(c.roots.Proc, "device-tree/model"), maxSpecFile), "\x00")
@@ -64,6 +59,47 @@ func (c *Collector) machine() string {
 		return product
 	}
 	return vendor + " " + product
+}
+
+// azureChassis is the chassis tag of every Azure machine. A Hyper-V machine
+// of one's own has the same maker and model, and another tag.
+const azureChassis = "7783-7084-3265-9085-8269-3286-77"
+
+// provider is where the machine runs, by its firmware's texts (agent-protocol
+// v1.41): one of the protocol.Provider values, or "" when they don't tell.
+func (c *Collector) provider() string {
+	vendor, product := c.dmi("sys_vendor"), c.dmi("product_name")
+	switch {
+	case vendor == "Amazon EC2":
+		return protocol.ProviderAWS
+	case product == "Google Compute Engine" || product == "Google":
+		return protocol.ProviderGCP
+	case vendor == "Alibaba Cloud" || strings.HasPrefix(product, "Alibaba Cloud ECS"):
+		return protocol.ProviderAlibaba
+	case vendor == "Microsoft Corporation" && product == "Virtual Machine":
+		switch c.dmi("chassis_asset_tag") {
+		case azureChassis:
+			return protocol.ProviderAzure
+		case "":
+			return ""
+		}
+	case vendor == "Xen":
+		// Xen names itself, not where it runs.
+		return ""
+	}
+	if c.machine() == "" {
+		return ""
+	}
+	return protocol.ProviderOther
+}
+
+// dmi is one of the firmware's texts, or "" when the maker left it unfilled.
+func (c *Collector) dmi(name string) string {
+	s := strings.TrimSpace(readCapped(filepath.Join(c.roots.Sys, "class/dmi/id", name), maxSpecFile))
+	if firmwareFiller[strings.ToLower(s)] {
+		return ""
+	}
+	return s
 }
 
 // firmwareFiller is text makers leave in the fields they did not fill in.
