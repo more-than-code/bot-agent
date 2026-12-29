@@ -19,6 +19,9 @@ func (a *agent) session(ctx context.Context) error {
 	bearer := ""
 	if a.cfg.HasCredential() {
 		bearer = a.cfg.Credential
+		// Before the socket is open: the server waits only so long for the
+		// hello.
+		a.learnRegion(ctx)
 	}
 	c, err := conn.Dial(ctx, a.cfg.ServerURL, bearer)
 	if err != nil {
@@ -120,7 +123,7 @@ func (a *agent) steady(ctx context.Context, c *websocket.Conn) error {
 		Services:         services,
 		ServicesComplete: complete,
 		LastUpgrade:      lastUpgrade,
-		Specs:            a.col.Specs(),
+		Specs:            a.specs(),
 	}
 	w := &writer{c: c, onSend: a.opt.OnSend}
 	if err := w.Send(ctx, hello); err != nil {

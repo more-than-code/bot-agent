@@ -365,7 +365,21 @@ type HostSpecs struct {
 	MemoryBytes *int64  `json:"memory_bytes"`
 	OSName      *string `json:"os_name"`
 	Kernel      *string `json:"kernel"`
+	// Provider is one of the Provider values (v1.41), nil when the host
+	// cannot tell. Region is that provider's own code for the place.
+	Provider *string `json:"provider"`
+	Region   *string `json:"region"`
 }
+
+// The values of HostSpecs.Provider. ProviderOther is a machine that names its
+// hardware and is at none of the others.
+const (
+	ProviderAWS     = "aws"
+	ProviderGCP     = "gcp"
+	ProviderAzure   = "azure"
+	ProviderAlibaba = "alibaba"
+	ProviderOther   = "other"
+)
 
 // AgentUpgradeResult is the v1.20 agent_upgrade_result frame (item 3).
 type AgentUpgradeResult struct {
