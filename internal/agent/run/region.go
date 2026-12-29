@@ -14,8 +14,9 @@ import (
 
 const (
 	// regionWait bounds all of a provider's answers together.
-	regionWait      = 2 * time.Second
-	maxRegionAnswer = 1 << 10
+	regionWait       = 2 * time.Second
+	maxRegionAnswer  = 1 << 10
+	maxRegionHeaders = 4 << 10
 )
 
 var regionCode = regexp.MustCompile(`^[a-z0-9-]{1,64}$`)
@@ -95,7 +96,7 @@ func (q regionAsk) region(ctx context.Context) (string, error) {
 	defer cancel()
 	client := &http.Client{
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-		Transport:     &http.Transport{Proxy: nil, DisableKeepAlives: true},
+		Transport:     &http.Transport{Proxy: nil, DisableKeepAlives: true, MaxResponseHeaderBytes: maxRegionHeaders},
 	}
 	header, value := q.header, q.value
 	if q.token != "" {
