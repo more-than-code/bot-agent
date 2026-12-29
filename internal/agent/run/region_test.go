@@ -91,6 +91,10 @@ func TestRegionBadAnswers(t *testing.T) {
 			w.WriteHeader(500)
 			_, _ = w.Write([]byte("newzealandnorth"))
 		},
+		"huge headers": func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("X-Fill", strings.Repeat("a", 64<<10))
+			_, _ = w.Write([]byte("newzealandnorth"))
+		},
 		"redirect": func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Path == "/elsewhere" {
 				followed.Store(true)
