@@ -129,9 +129,13 @@ func TestRegionSilentProvider(t *testing.T) {
 	}
 }
 
-// writeDMI makes the fixture host a machine with these firmware texts.
-func writeDMI(t *testing.T, sys, vendor, product string) {
+// withDMI is a copy of the fixture's sys tree with these firmware texts.
+func withDMI(t *testing.T, fixture, vendor, product string) string {
 	t.Helper()
+	sys := t.TempDir()
+	if err := os.CopyFS(sys, os.DirFS(fixture)); err != nil {
+		t.Fatal(err)
+	}
 	dir := filepath.Join(sys, "class", "dmi", "id")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
@@ -141,6 +145,7 @@ func writeDMI(t *testing.T, sys, vendor, product string) {
 			t.Fatal(err)
 		}
 	}
+	return sys
 }
 
 func TestHelloProviderAndRegion(t *testing.T) {
@@ -156,7 +161,7 @@ func TestHelloProviderAndRegion(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			proc, sys, passwd := fixtureProc(t, 9)
-			writeDMI(t, sys, tc.vendor, tc.product)
+			sys = withDMI(t, sys, tc.vendor, tc.product)
 			var asked atomic.Int32
 			r := startTuned(t, proc, sys, passwd, func(_ *fakeserver.Server, o *Options) {
 				o.AskRegion = func(_ context.Context, provider string) string {
@@ -187,7 +192,7 @@ func TestHelloProviderAndRegion(t *testing.T) {
 // an answer is kept.
 func TestRegionAskedUntilAnswered(t *testing.T) {
 	_, sys, _ := fixtureProc(t, 9)
-	writeDMI(t, sys, "Google", "Google Compute Engine")
+	sys = withDMI(t, sys, "Google", "Google Compute Engine")
 	answers := []string{"", "europe-west1", "wrong"}
 	asked := 0
 	a := &agent{col: collect.New(collect.Roots{Sys: sys}, nil), opt: Options{AskRegion: func(_ context.Context, provider string) string {
