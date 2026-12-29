@@ -115,6 +115,9 @@ func (q regionAsk) region(ctx context.Context) (string, error) {
 		_, zone, _ := strings.Cut(region, "/zones/")
 		region = zone[:max(strings.LastIndex(zone, "-"), 0)]
 	}
+	// Azure answers some regions in capitals, NewZealandNorth; its code is
+	// in lower case.
+	region = strings.ToLower(region)
 	if !regionCode.MatchString(region) {
 		return "", errors.New("region answer")
 	}

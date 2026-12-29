@@ -64,7 +64,7 @@ func TestRegionOfEachProvider(t *testing.T) {
 	}{
 		"aws":     {withToken("X-aws-ec2-metadata-token", "/latest/meta-data/placement/region", "ap-southeast-2"), "ap-southeast-2"},
 		"gcp":     {withHeader("Metadata-Flavor", "Google", "/computeMetadata/v1/instance/zone", "projects/12/zones/australia-southeast1-b"), "australia-southeast1"},
-		"azure":   {withHeader("Metadata", "true", "/metadata/instance/compute/location?api-version=2019-06-01&format=text", "newzealandnorth"), "newzealandnorth"},
+		"azure":   {withHeader("Metadata", "true", "/metadata/instance/compute/location?api-version=2019-06-01&format=text", "NewZealandNorth"), "newzealandnorth"},
 		"alibaba": {withToken("X-aliyun-ecs-metadata-token", "/latest/meta-data/region-id", "cn-hangzhou\n"), "cn-hangzhou"},
 	} {
 		if got, _ := regionFrom(t, provider, tc.h); got != tc.want {
@@ -82,11 +82,11 @@ func TestRegionBadAnswers(t *testing.T) {
 		return func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(s)) }
 	}
 	for name, h := range map[string]http.HandlerFunc{
-		"empty":      text(""),
-		"a page":     text("<html>Sign in</html>"),
-		"upper case": text("New Zealand North"),
-		"too long":   text(strings.Repeat("a", 65)),
-		"huge":       text(strings.Repeat("a", 1<<20)),
+		"empty":    text(""),
+		"a page":   text("<html>Sign in</html>"),
+		"spaces":   text("New Zealand North"),
+		"too long": text(strings.Repeat("a", 65)),
+		"huge":     text(strings.Repeat("a", 1<<20)),
 		"error": func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(500)
 			_, _ = w.Write([]byte("newzealandnorth"))
