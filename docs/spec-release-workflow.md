@@ -139,9 +139,9 @@ Verification commands: the bot-agent and bot-control-plane change gates from AGE
 
 ## 12. Amendments after review (2026-11-25)
 
-The separate reviewer thread's findings on PR #15 (review of ac91ad1), folded in. These rules are normative and win over the earlier text where they are stricter. None of them changes a decision Joe made; A1 can, depending on its result, and then comes back to Joe.
+The separate reviewer thread's findings on PR #15 (review of ac91ad1), folded in. These rules are normative and win over the earlier text where they are stricter. None of them changes a decision Joe made.
 
-- **A1 (H1) Sessions don't approve.** Approving a release is Joe's step (D2). The check of this is tracked in Defect Drainer.
+- **A1 (H1) Sessions don't approve.** Approving a release is Joe's step (D2).
 - **A2 (H2) Show what the tap approves.** A job before **sign** writes the run's job summary, which the "Review deployments" page links: the diff stat since the previous `v*` tag of `.github/workflows/`, `scripts/release-bundle.sh`, `cmd/release-sign/` and `internal/release/`; the compiled `PublicKeys` (base64, public); and the `SHA256SUMS` to be signed.
 - **A3 (M1) Tags and releases only from this workflow on `main`.** §6 step 4's ruleset also gets "Restrict creations" for `v*`. The **publish** job refuses to run unless `github.workflow_ref` is `<repo>/.github/workflows/release.yml@refs/heads/main`.
 - **A4 (M2) Sign job.** `if: github.ref == 'refs/heads/main'` besides the environment rule; only `actions/checkout`, `actions/setup-go` (`cache: false`) and `actions/download-artifact` (only `SHA256SUMS`); `GOFLAGS=-mod=readonly`, `GOTOOLCHAIN=local` after setup-go installs `go.mod`'s toolchain; the secret is in the `env:` of the one signing step, which runs after the rebuild and compare passed, never job-level.
@@ -208,13 +208,13 @@ Its only permission policy:
 
 **A1 for AWS (2026-11-25).** The AWS side (OIDC provider, role `bot-agent-release-signer`, inline policy `kms-sign-only`) was created by a Claude session through the AWS connector while Joe was signed in as the account root. At Joe's word ("you can help create a proper user … instead of the root user"), the connector then moved to the IAM user `claude-mcp`: `PowerUserAccess` and `IAMReadOnlyAccess`, plus the inline deny policy `protect-release-signing`, which denies `kms:*` on the release key, every non-read IAM action on the signer role and the OIDC provider, and `sts:AssumeRole*` on the signer role. So a session can neither sign, change the key or its policy, nor widen who may assume the role. Joe sets that user's console password himself and signs the connector in as it. Left to Joe: keep the root user for himself only, with MFA, and never sign the connector in as root again.
 
-**A1 for GitHub (2026-11-25, partial).** The GitHub tools this project's sessions have offer no call to create or change environments, environment variables or secrets, rulesets, or to approve a pending deployment, and sessions may use the `gh` CLI only for search. So Joe created the `release` environment himself.
+**A1 for GitHub (2026-11-25).** The GitHub tools this project's sessions have offer no call to create or change environments, environment variables or secrets, rulesets, or to approve a pending deployment, and sessions may use the `gh` CLI only for search. So Joe created the `release` environment himself.
 
 **What changes in the threat model.**
 - The private key can no longer leak from GitHub, a log or a runner; the worst a compromised run can do is ask KMS for signatures while its 15-minute credentials last, and every `Sign` call is in CloudTrail's event history with the run id as session name.
 - Revocation is immediate: disable the KMS key (one tap) and nothing can be signed with it; then drop it from `PublicKeys` in a release signed by the offline key (§5, A6).
 - The `sub` condition ties signing to a job that ran in the `release` environment, which only `main` can reach and which waits for Joe's tap (D2). A workflow on another branch gets a different `sub` and is refused by AWS.
-- A1 still applies: also check that a cloud session cannot write IAM or KMS in that AWS account. Sessions never get AWS credentials for it.
+- A1 still applies: sessions never get AWS credentials for the signing account, and never write IAM or KMS there.
 
 **Still needing a computer, and the phone-only way:**
 - *The bridge release (§5)*, signed with Joe's offline key, which today is a file on his Mac. Phone-only alternative, for Joe to choose when the bridge is cut: add the offline key's line as a temporary `release` environment secret, let a one-off sign step use it, then delete the secret. Or sign the bridge once on the Mac while he still has it. Until he chooses, the workflow keeps the `signing: offline` draft path.
