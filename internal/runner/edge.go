@@ -15,6 +15,7 @@ import (
 	"github.com/more-than-code/bot-agent/internal/agent/edge"
 	"github.com/more-than-code/bot-agent/internal/agent/images"
 	"github.com/more-than-code/bot-agent/internal/agent/policy"
+	"github.com/more-than-code/bot-agent/internal/agent/redact"
 )
 
 // Edge config file names inside the edge directory. config.json is the
@@ -35,7 +36,7 @@ var (
 
 // handleEdge runs one v1.15 verb. Refusals are {"error": code} with an
 // optional sanitised "detail". Only edge.apply is gated on the policy key:
-// stop and status must still work after the key is removed.
+// stop, status and logs must still work after the key is removed.
 func handleEdge(ctx context.Context, verb string, in []byte, sys Sys) []byte {
 	if ctx.Err() != nil {
 		return edgeErr(sys, edge.ReasonDocker, "")
@@ -50,6 +51,8 @@ func handleEdge(ctx context.Context, verb string, in []byte, sys Sys) []byte {
 		return doEdgeStop(ctx, in, sys)
 	case edge.VerbStatus:
 		return doEdgeStatus(ctx, in, sys)
+	case edge.VerbLogs:
+		return doEdgeLogs(ctx, in, sys)
 	default:
 		return edgeErr(sys, edge.ReasonBadSpec, "")
 	}
@@ -421,6 +424,43 @@ func doEdgeStatus(ctx context.Context, in []byte, sys Sys) []byte {
 		res.StartedAt = dockerTime(in2.StartedAt)
 	}
 	return edgeOK(res)
+}
+
+// doEdgeLogs reads the last lines of deploybot-edge (agent-protocol v1.43).
+// Read-only: one container list and one log read of the container that
+// passed edgeSlot. A log from before v1.42 can hold visitors' addresses, so
+// it is refused, never returned. The byte caps are container_logs' own.
+func doEdgeLogs(ctx context.Context, in []byte, sys Sys) []byte {
+	req, err := edge.ParseLogs(in)
+	if err != nil {
+		return edgeErr(sys, edge.ReasonBadSpec, "")
+	}
+	host, code := readHost(sys)
+	if code != "" {
+		return edgeErr(sys, code, "")
+	}
+	eng := newEngine(dockerSock(sys), sys.Logf)
+	rows, err := eng.List(ctx)
+	if err != nil {
+		return edgeErr(sys, edgeEngReason(err), "")
+	}
+	cur, code := edgeSlot(rows, host)
+	if code != "" {
+		return edgeErr(sys, code, "")
+	}
+	if !cur.found {
+		return edgeOK(edge.LogsResult{Lines: []string{}})
+	}
+	if cur.labels[edge.LabelLog] != edge.LabelLogValue {
+		return edgeErr(sys, edge.ReasonLogOutdated, "")
+	}
+	raw, cutRead, err := eng.Logs(ctx, cur.id, req.Lines)
+	if err != nil {
+		return edgeErr(sys, edgeEngReason(err), "")
+	}
+	text, cutDemux := demux(raw)
+	lines, cutJournal := redact.JournalTask(splitLines(text), redact.Exact{})
+	return edgeOK(edge.LogsResult{Lines: lines, Truncated: cutRead || cutDemux || cutJournal})
 }
 
 // edgeSlot finds deploybot-edge. A container of that name without the

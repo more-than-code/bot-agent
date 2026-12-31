@@ -113,6 +113,14 @@ func TestEdgeTaskOutcomes(t *testing.T) {
 			"succeeded", "", `{"config_hash":"","image":"","started_at":null,"state":"absent"}`},
 		{"status conflict", edge.KindStatus, []byte(`{}`), `{"error":"conflict"}`, nil,
 			"failed", "conflict", `{"detail":"","outcome":"conflict"}`},
+		{"logs", edge.KindLogs, []byte(`{"lines":50}`), `{"lines":["a","b"],"truncated":true}`, nil,
+			"succeeded", "", `{"lines":["a","b"],"truncated":true}`},
+		{"logs without an edge", edge.KindLogs, []byte(`{"lines":50}`), `{"lines":[],"truncated":false}`, nil,
+			"succeeded", "", `{"lines":[],"truncated":false}`},
+		{"logs without lines", edge.KindLogs, []byte(`{"lines":50}`), `{"truncated":false}`, nil,
+			"failed", "helper_unavailable", `{"detail":"","outcome":"helper_unavailable"}`},
+		{"logs from before v1.42", edge.KindLogs, []byte(`{"lines":50}`), `{"error":"log_outdated"}`, nil,
+			"failed", "log_outdated", `{"detail":"","outcome":"log_outdated"}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var verb string
@@ -168,6 +176,10 @@ func TestEdgeTaskRejects(t *testing.T) {
 		{edge.KindApply, `{"config":` + edgeTaskConfig + `}`, nil, "bad_spec"},
 		{edge.KindStop, `{"x":1}`, nil, "bad_spec"},
 		{edge.KindStatus, `{}`, &svc, "bad_spec"},
+		{edge.KindLogs, `{}`, nil, "bad_spec"},
+		{edge.KindLogs, `{"lines":1001}`, nil, "bad_spec"},
+		{edge.KindLogs, `{"lines":5,"container":"other"}`, nil, "bad_spec"},
+		{edge.KindLogs, `{"lines":5}`, &svc, "bad_spec"},
 		{"edge_restart", `{}`, nil, "forbidden"},
 	} {
 		task := imageTask(tc.kind, []byte(tc.spec), 0)
@@ -211,7 +223,7 @@ func TestHelloEdge(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := `"env_hash":true,"edge":{"enabled":` + map[bool]string{true: "true", false: "false"}[on] + `,"image":"` + edge.Image + `"},"host_files":[],"agent_upgrade":false,"image_healthcheck_policy":true,"auto_action_lines":true,"remove_prev":true,"listener_activity":true,"image_cleanup":false,"private_ports":{"interface":"","address":""}}`
+		want := `"env_hash":true,"edge":{"enabled":` + map[bool]string{true: "true", false: "false"}[on] + `,"image":"` + edge.Image + `"},"host_files":[],"agent_upgrade":false,"image_healthcheck_policy":true,"auto_action_lines":true,"remove_prev":true,"listener_activity":true,"edge_logs":true,"image_cleanup":false,"private_ports":{"interface":"","address":""}}`
 		if !strings.HasSuffix(string(b), want) {
 			t.Fatalf("%s", b)
 		}

@@ -123,6 +123,12 @@ func edgePayload(kind string, raw []byte) (map[string]any, bool) {
 		return map[string]any{
 			"state": r.State, "image": r.Image, "config_hash": r.ConfigHash, "started_at": started,
 		}, true
+	case edge.KindLogs:
+		var r edge.LogsResult
+		if images.Decode(raw, &r) != nil || r.Lines == nil {
+			return nil, false
+		}
+		return map[string]any{"lines": r.Lines, "truncated": r.Truncated}, true
 	default:
 		return nil, false
 	}
