@@ -676,6 +676,106 @@ func TestEdgeStatus(t *testing.T) {
 	}
 }
 
+func edgeLogs(t *testing.T, raw []byte) edge.LogsResult {
+	t.Helper()
+	var r edge.LogsResult
+	if err := images.Decode(raw, &r); err != nil || r.Lines == nil {
+		t.Fatalf("%s %v", raw, err)
+	}
+	return r
+}
+
+// edge.logs reads deploybot-edge and nothing else, also with the policy key
+// off, and only with GET.
+func TestEdgeLogs(t *testing.T) {
+	e := newEdgeEnv(t, "")
+	if r := edgeLogs(t, e.call(edge.VerbLogs, []byte(`{"lines":50}`))); len(r.Lines) != 0 || r.Truncated {
+		t.Fatalf("%+v", r)
+	}
+	e.fake.add("someone-elses", "running", edge.Image, nil)
+	id := e.fake.add(edge.ContainerName, "running", edge.Image, e.edgeLabels(hashC))
+	e.fake.logBody = append(frame(1, "serving\n"), frame(2, "token=abc123secret\n")...)
+	for _, state := range []string{"running", "exited"} {
+		e.fake.byID[id].state = state
+		r := edgeLogs(t, e.call(edge.VerbLogs, []byte(`{"lines":50}`)))
+		if len(r.Lines) != 2 || r.Lines[0] != "serving" || r.Lines[1] != "token=[REDACTED]" || r.Truncated {
+			t.Fatalf("%s %+v", state, r)
+		}
+	}
+	reads := 0
+	for _, c := range e.fake.Calls() {
+		if c.Method != http.MethodGet {
+			t.Fatalf("logs mutated %s %s", c.Method, c.Path)
+		}
+		if strings.HasSuffix(c.Path, "/logs") {
+			reads++
+			if !strings.Contains(c.Path, id) || c.Query != "stderr=1&stdout=1&tail=50&timestamps=0" {
+				t.Fatalf("%s?%s", c.Path, c.Query)
+			}
+		}
+	}
+	if reads != 2 {
+		t.Fatal(reads)
+	}
+	// The byte cap keeps the newest lines and says so.
+	var bulk []byte
+	for range 60 {
+		bulk = append(bulk, frame(1, strings.Repeat("y", 2000)+"\n")...)
+	}
+	e.fake.logBody = append(bulk, frame(1, "newest\n")...)
+	r := edgeLogs(t, e.call(edge.VerbLogs, []byte(`{"lines":1000}`)))
+	if !r.Truncated || len(r.Lines) == 0 || r.Lines[len(r.Lines)-1] != "newest" {
+		t.Fatalf("%d lines truncated=%t", len(r.Lines), r.Truncated)
+	}
+}
+
+// Every refusal of edge.logs happens before the log is read.
+func TestEdgeLogsRefusals(t *testing.T) {
+	ok := func(e *edgeEnv) map[string]string { return e.edgeLabels(hashC) }
+	without := func(key string) func(*edgeEnv) map[string]string {
+		return func(e *edgeEnv) map[string]string {
+			l := e.edgeLabels(hashC)
+			delete(l, key)
+			return l
+		}
+	}
+	for _, tc := range []struct {
+		name   string
+		body   string
+		labels func(*edgeEnv) map[string]string
+		code   string
+	}{
+		{"no lines", `{}`, ok, edge.ReasonBadSpec},
+		{"too many lines", `{"lines":1001}`, ok, edge.ReasonBadSpec},
+		{"another container", `{"lines":5,"container":"other"}`, ok, edge.ReasonBadSpec},
+		{"a path", `{"lines":5,"path":"/etc/shadow"}`, ok, edge.ReasonBadSpec},
+		{"no labels", `{"lines":5}`, func(*edgeEnv) map[string]string { return nil }, edge.ReasonConflict},
+		{"no owner", `{"lines":5}`, without(images.LabelOwner), edge.ReasonConflict},
+		{"no kind", `{"lines":5}`, without(images.LabelKind), edge.ReasonConflict},
+		{"another host", `{"lines":5}`, func(e *edgeEnv) map[string]string {
+			l := e.edgeLabels(hashC)
+			l[images.LabelHost] = "other"
+			return l
+		}, edge.ReasonConflict},
+		{"a log from before v1.42", `{"lines":5}`, func(e *edgeEnv) map[string]string { return e.oldLabels(hashC) }, edge.ReasonLogOutdated},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEdgeEnv(t, edgePolicy)
+			e.fake.add(edge.ContainerName, "running", edge.Image, tc.labels(e))
+			e.fake.logBody = frame(1, "203.0.113.7\n")
+			raw := e.call(edge.VerbLogs, []byte(tc.body))
+			if r := edgeDecode(t, raw); r.Error != tc.code || strings.Contains(string(raw), "203.0.113.7") {
+				t.Fatalf("%s", raw)
+			}
+			for _, c := range e.fake.Calls() {
+				if strings.HasSuffix(c.Path, "/logs") {
+					t.Fatal("log read")
+				}
+			}
+		})
+	}
+}
+
 // container_list serves edge discovery on a host with only the edge on;
 // other image verbs stay refused there.
 func TestEdgeOnlyPolicyListsContainers(t *testing.T) {

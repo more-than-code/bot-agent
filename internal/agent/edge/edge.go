@@ -21,10 +21,12 @@ const (
 	KindApply  = "edge_apply"
 	KindStop   = "edge_stop"
 	KindStatus = "edge_status"
+	KindLogs   = "edge_logs"
 
 	VerbApply  = "edge.apply"
 	VerbStop   = "edge.stop"
 	VerbStatus = "edge.status"
+	VerbLogs   = "edge.logs"
 )
 
 // Names (item 3). The edge has no project.
@@ -97,6 +99,10 @@ const (
 	// ReasonBusy is a mutation refused while an agent upgrade runs
 	// (agent-protocol v1.20 item 5).
 	ReasonBusy = "busy"
+	// ReasonLogOutdated is a log written before the lines left the visitor
+	// out (no LabelLog, agent-protocol v1.43). The next edge_apply makes the
+	// container, and with it the log, new.
+	ReasonLogOutdated = "log_outdated"
 )
 
 // Outcomes and states (item 4).
@@ -112,19 +118,23 @@ const (
 	StateAbsent  = "absent"
 )
 
+// MaxLogLines is the most lines one edge_logs may ask for. The protocol fixes
+// it; the byte caps of a log answer are the redact package's.
+const MaxLogLines = 1000
+
 // MaxDetail bounds a refusal detail (a Caddy error line or a port holder).
 const MaxDetail = 300
 
 var hashRE = regexp.MustCompile(`^[a-f0-9]{64}$`)
 
-// IsKind reports the three edge task kinds.
+// IsKind reports the edge task kinds.
 func IsKind(kind string) bool {
-	return kind == KindApply || kind == KindStop || kind == KindStatus
+	return kind == KindApply || kind == KindStop || kind == KindStatus || kind == KindLogs
 }
 
-// IsVerb reports the three edge helper verbs.
+// IsVerb reports the edge helper verbs.
 func IsVerb(verb string) bool {
-	return verb == VerbApply || verb == VerbStop || verb == VerbStatus
+	return verb == VerbApply || verb == VerbStop || verb == VerbStatus || verb == VerbLogs
 }
 
 // VerbFor is the helper verb of a task kind.
@@ -136,6 +146,8 @@ func VerbFor(kind string) (string, bool) {
 		return VerbStop, true
 	case KindStatus:
 		return VerbStatus, true
+	case KindLogs:
+		return VerbLogs, true
 	default:
 		return "", false
 	}
@@ -167,6 +179,19 @@ type StatusResult struct {
 	Image      string  `json:"image"`
 	ConfigHash string  `json:"config_hash"`
 	StartedAt  *string `json:"started_at"`
+}
+
+// LogsRequest is the edge_logs spec and the edge.logs request
+// (agent-protocol v1.43). It names no container, path or time.
+type LogsRequest struct {
+	Lines int `json:"lines"`
+}
+
+// LogsResult is a successful edge.logs, oldest line first. Lines is never
+// null; it is empty when there is no edge.
+type LogsResult struct {
+	Lines     []string `json:"lines"`
+	Truncated bool     `json:"truncated"`
 }
 
 // Refusal is the helper's edge refusal. Detail is a sanitised single line
@@ -226,6 +251,15 @@ func ParseEmpty(raw []byte) error {
 	return nil
 }
 
+// ParseLogs is the edge_logs spec: exactly {"lines": 1..MaxLogLines}.
+func ParseLogs(raw []byte) (LogsRequest, error) {
+	var req LogsRequest
+	if decodeStrict(raw, &req) != nil || req.Lines < 1 || req.Lines > MaxLogLines {
+		return LogsRequest{}, ErrSpec
+	}
+	return req, nil
+}
+
 func decodeStrict(raw []byte, dest any) error {
 	trim := bytes.TrimSpace(raw)
 	if len(trim) == 0 || trim[0] != '{' {
@@ -248,7 +282,7 @@ func decodeStrict(raw []byte, dest any) error {
 func FixedReason(code string) string {
 	switch code {
 	case ReasonDisabled, ReasonPortInUse, ReasonInvalidConfig, ReasonBadSpec,
-		ReasonConflict, ReasonDocker, ReasonImage, ReasonIO, ReasonBusy:
+		ReasonConflict, ReasonDocker, ReasonImage, ReasonIO, ReasonBusy, ReasonLogOutdated:
 		return code
 	default:
 		return ReasonHelper

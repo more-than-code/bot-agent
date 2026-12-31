@@ -63,8 +63,27 @@ func TestParseEmpty(t *testing.T) {
 	}
 }
 
+func TestParseLogs(t *testing.T) {
+	for _, n := range []string{"1", "200", "1000"} {
+		if _, err := ParseLogs([]byte(`{"lines":` + n + `}`)); err != nil {
+			t.Fatalf("%s refused", n)
+		}
+	}
+	for _, in := range []string{
+		``, `null`, `[]`, `{}`, `{"lines":0}`, `{"lines":-1}`, `{"lines":1001}`, `{"lines":"5"}`, `{"lines":1.5}`,
+		`{"lines":5,"container":"other"}`, `{"lines":5,"since":0}`, `{"lines":5}{}`,
+	} {
+		if _, err := ParseLogs([]byte(in)); err == nil {
+			t.Fatalf("%q accepted", in)
+		}
+	}
+	if FixedReason(ReasonLogOutdated) != ReasonLogOutdated {
+		t.Fatal("log_outdated is not a fixed reason")
+	}
+}
+
 func TestKindsAndVerbs(t *testing.T) {
-	for kind, verb := range map[string]string{KindApply: VerbApply, KindStop: VerbStop, KindStatus: VerbStatus} {
+	for kind, verb := range map[string]string{KindApply: VerbApply, KindStop: VerbStop, KindStatus: VerbStatus, KindLogs: VerbLogs} {
 		if !IsKind(kind) || !IsVerb(verb) {
 			t.Fatal(kind)
 		}

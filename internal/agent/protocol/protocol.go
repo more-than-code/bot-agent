@@ -168,6 +168,11 @@ type Programs struct {
 	// ListenerActivity is the v1.37 flag: this agent sends
 	// listener_activity in every services frame. This agent always sets it.
 	ListenerActivity bool `json:"listener_activity,omitempty"`
+	// EdgeLogs is the v1.43 flag: this agent runs edge_logs, and its edge's
+	// lines leave the visitor out (v1.42). This agent always sets it. It is
+	// not inside Edge: an API that does not know a key drops it at the top
+	// level (v1.31) but refuses the whole programs object for a nested one.
+	EdgeLogs bool `json:"edge_logs,omitempty"`
 	// ImageCleanup is the v1.38 opt-in: true only when images are on and
 	// image_cleanup = true. It is always sent, false included, so the server
 	// can tell a host with the switch off from an agent without the tasks.
