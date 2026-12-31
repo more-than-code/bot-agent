@@ -20,12 +20,18 @@ const (
 	VerbStatus   = "container_status"
 	VerbLogs     = "container_logs"
 	VerbList     = "container_list"
+	// Agent-protocol v1.44: the age limit of a container's log.
+	VerbLogAge    = "container_log_age"
+	VerbRenew     = "container_renew"
+	VerbRenewUndo = "container_renew_undo"
+	VerbDropKept  = "container_drop_kept"
 )
 
 // IsVerb reports whether verb is a helper image verb.
 func IsVerb(verb string) bool {
 	switch verb {
-	case VerbPull, VerbDeploy, VerbRollback, VerbRemove, VerbStart, VerbStop, VerbRestart, VerbStatus, VerbLogs, VerbList:
+	case VerbPull, VerbDeploy, VerbRollback, VerbRemove, VerbStart, VerbStop, VerbRestart, VerbStatus, VerbLogs, VerbList,
+		VerbLogAge, VerbRenew, VerbRenewUndo, VerbDropKept:
 		return true
 	default:
 		return false
@@ -206,6 +212,27 @@ type ContainerInfo struct {
 type ListResponse struct {
 	Items     []ContainerInfo `json:"items"`
 	Truncated bool            `json:"truncated"`
+}
+
+// LogAge is container_log_age (agent-protocol v1.44): how old the log of each
+// container of one entry is. A container that is not there is null. Parked is
+// the original of a renewal or a rollback that was not finished.
+type LogAge struct {
+	Current *LogAgeView `json:"current"`
+	Prev    *LogAgeView `json:"prev"`
+	Parked  *LogAgeView `json:"parked"`
+	// Unsettled is true when Parked is the original of the current container,
+	// or when there is no current one: the renewal must be finished
+	// (container_drop_kept) or undone (container_renew_undo).
+	Unsettled bool `json:"unsettled"`
+}
+
+// LogAgeView is one container. Restarts is false for the restart policy "no".
+// OldestLine is the time Docker stored the oldest line, null without lines.
+type LogAgeView struct {
+	State      string  `json:"state"`
+	Restarts   bool    `json:"restarts"`
+	OldestLine *string `json:"oldest_line"`
 }
 
 // ListRequest is the empty object container_list requires.

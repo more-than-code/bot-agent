@@ -35,7 +35,7 @@ var (
 )
 
 // handleEdge runs one v1.15 verb. Refusals are {"error": code} with an
-// optional sanitised "detail". Only edge.apply is gated on the policy key:
+// optional sanitised "detail". Only edge.apply and edge.renew are gated on the policy key:
 // stop, status and logs must still work after the key is removed.
 func handleEdge(ctx context.Context, verb string, in []byte, sys Sys) []byte {
 	if ctx.Err() != nil {
@@ -53,6 +53,10 @@ func handleEdge(ctx context.Context, verb string, in []byte, sys Sys) []byte {
 		return doEdgeStatus(ctx, in, sys)
 	case edge.VerbLogs:
 		return doEdgeLogs(ctx, in, sys)
+	case edge.VerbLogAge:
+		return doEdgeLogAge(ctx, in, sys)
+	case edge.VerbRenew:
+		return doEdgeRenew(ctx, in, sys)
 	default:
 		return edgeErr(sys, edge.ReasonBadSpec, "")
 	}

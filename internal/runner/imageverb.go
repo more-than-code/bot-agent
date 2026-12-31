@@ -60,6 +60,14 @@ func handleImage(ctx context.Context, verb string, in []byte, sys Sys) []byte {
 		return doStatusCtr(ctx, in, pol, sys)
 	case images.VerbLogs:
 		return doLogsCtr(ctx, in, pol, sys)
+	case images.VerbLogAge:
+		return doLogAge(ctx, in, pol, sys)
+	case images.VerbRenew:
+		return doRenew(ctx, in, pol, sys)
+	case images.VerbRenewUndo:
+		return doRenewUndo(ctx, in, pol, sys)
+	case images.VerbDropKept:
+		return doDropKept(ctx, in, pol, sys)
 	default:
 		return imgErr(sys, programs.ReasonVerb)
 	}
