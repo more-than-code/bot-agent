@@ -302,6 +302,27 @@ func TestLogLimitNotRunning(t *testing.T) {
 	}
 }
 
+// A job that still runs is not started again from the beginning: its container
+// goes at the first check after its end.
+func TestLogLimitRunningJob(t *testing.T) {
+	a, h := logRun(t)
+	job := h.add("job", "", "running", false, 29)
+	a.logAgeOnce(context.Background())
+	h.at(40 * time.Minute)
+	a.logAgeOnce(context.Background())
+	h.at(time.Hour)
+	a.logAgeOnce(context.Background())
+	if got := h.have(); got != "acme-job id1 running" || report(t, a, "acme") != "error job busy" || len(a.autoq.list()) != 0 {
+		t.Fatalf("%s %s %+v", got, report(t, a, "acme"), a.autoq.list())
+	}
+	job.state = "exited"
+	h.at(22*time.Hour + 20*time.Minute)
+	a.logAgeOnce(context.Background())
+	if got := h.have(); got != "" || report(t, a, "acme") != "ok" {
+		t.Fatalf("%s %s", got, report(t, a, "acme"))
+	}
+}
+
 // A new container that is not healthy is replaced by the original, log
 // included, and the next day tries again.
 func TestLogLimitUnhealthy(t *testing.T) {

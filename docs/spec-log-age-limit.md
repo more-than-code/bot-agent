@@ -81,6 +81,7 @@ Turning the setting off stops it at once. An older agent or API ignores the new 
 ## As built
 
 - **Stopped apps.** A container that was stopped on purpose is made new without a start. A container that does not run and has no restart policy counts as a finished job, also when its entry is a service set to never restart; the next deploy brings it back.
+- **A job that still runs** is left alone, because a new container would start it again from the beginning. The check looks again within the hour, then reports the job as busy; the container goes at the first check after the job ends. A running service set to never restart looks the same to the agent and is left alone too: its log goes with the next deploy.
 - **The last lines in the deploy history** go by their own age, not by the day they were saved: the agent tells the server how old the oldest of them is.
 - **Health.** The new container has 10 minutes to become healthy. Without a health check of any kind it must run steadily for 30 seconds.
 - **A deploy at the same moment** goes first, or waits for the renewal. An entry that is busy is looked at again within the hour.

@@ -152,7 +152,7 @@ const (
 	LogLimitUnhealthy = "unhealthy"
 	// LogLimitDown: the original could not be brought back.
 	LogLimitDown = "down"
-	// LogLimitBusy: a task held the entry for the whole hour.
+	// LogLimitBusy: a task held the entry, or its job ran, for the whole hour.
 	LogLimitBusy = "busy"
 	// LogLimitRefused: the host's policy or the container's settings do not
 	// allow it.
