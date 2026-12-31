@@ -16,6 +16,11 @@ const (
 	healthDef = 60
 
 	maxChecks = 50
+
+	// LogDaysMin and LogDaysMax are the contract's range of a log limit
+	// (agent-protocol v1.44); which limit applies is the server's setting.
+	LogDaysMin = 7
+	LogDaysMax = 365
 )
 
 // ClampConfig applies the contract ranges. Zero means "use the default".
@@ -36,7 +41,37 @@ func ClampConfig(in Config) (Config, []string) {
 	for i := range out.HealthChecks {
 		out.HealthChecks[i].IntervalSec = clamp(out.HealthChecks[i].IntervalSec, healthMin, healthMax, healthDef)
 	}
+	out.LogLimits = clampLogLimits(in.LogLimits)
 	return out, dropped
+}
+
+// clampLogLimits drops limits of no valid project and keeps the first of a
+// project named twice.
+func clampLogLimits(in *LogLimits) *LogLimits {
+	if in == nil {
+		return nil
+	}
+	out := &LogLimits{Projects: []ProjectLogLimit{}}
+	seen := map[string]bool{}
+	for _, p := range in.Projects {
+		if !projectSlugRE.MatchString(p.Project) || seen[p.Project] {
+			continue
+		}
+		seen[p.Project] = true
+		p.LogLimit = clampLogLimit(p.LogLimit)
+		out.Projects = append(out.Projects, p)
+	}
+	if in.Edge != nil {
+		e := clampLogLimit(*in.Edge)
+		out.Edge = &e
+	}
+	return out
+}
+
+func clampLogLimit(l LogLimit) LogLimit {
+	l.Days = min(max(l.Days, LogDaysMin), LogDaysMax)
+	l.Hour = min(max(l.Hour, 0), 23)
+	return l
 }
 
 func clamp(v, lo, hi, def int) int {

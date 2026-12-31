@@ -487,9 +487,13 @@ func (q *autoQueue) list() []protocol.AutoAction {
 // sendAuto sends every queued frame this connection has not sent yet.
 // sent is per connection, so a reconnect resends everything unacked.
 func (a *agent) sendAuto(ctx context.Context, w *writer, sent map[string]bool) error {
-	lines := a.autoLinesOn()
+	lines, limits := a.autoLinesOn(), a.logLimitsKnown()
 	for _, f := range a.autoq.list() {
 		if sent[f.ID] {
+			continue
+		}
+		// A server that was rolled back refuses the v1.44 action.
+		if f.Action == protocol.ActionLogLimit && !limits {
 			continue
 		}
 		// A server that no longer enables lines (rolled back) refuses

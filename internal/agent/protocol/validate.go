@@ -123,6 +123,12 @@ func ValidateAgent(raw []byte) error {
 			return err
 		}
 		return checkAutoAction(f)
+	case "log_limit":
+		var f LogLimitReport
+		if err := dec.Decode(&f); err != nil {
+			return err
+		}
+		return checkLogLimit(f)
 	default:
 		return fmt.Errorf("type %q", env.Type)
 	}
@@ -134,6 +140,57 @@ const (
 	MaxAutoLineBytes = 2048
 	MaxAutoBytes     = 16 * 1024
 )
+
+// ActionLogLimit is the v1.44 auto_action: a container was made new or removed
+// to keep the log limit.
+const ActionLogLimit = "log_limit"
+
+// Reasons of a log_limit frame with result error.
+const (
+	// LogLimitUnhealthy: the new container did not become healthy, and the
+	// original runs again.
+	LogLimitUnhealthy = "unhealthy"
+	// LogLimitDown: the original could not be brought back.
+	LogLimitDown = "down"
+	// LogLimitBusy: a task held the entry for the whole hour.
+	LogLimitBusy = "busy"
+	// LogLimitRefused: the host's policy or the container's settings do not
+	// allow it.
+	LogLimitRefused = "refused"
+	// LogLimitFailed: Docker or the helper did not answer as expected.
+	LogLimitFailed = "failed"
+)
+
+func checkLogLimit(f LogLimitReport) error {
+	if f.Project != "" && !projectSlugRE.MatchString(f.Project) {
+		return fmt.Errorf("log_limit project")
+	}
+	if f.Days < LogDaysMin || f.Days > LogDaysMax {
+		return fmt.Errorf("log_limit days")
+	}
+	if _, err := ParseTime(f.At); err != nil {
+		return err
+	}
+	switch f.Result {
+	case "ok":
+		if f.Entry != "" || f.Reason != "" {
+			return fmt.Errorf("log_limit reason")
+		}
+		return nil
+	case "error":
+	default:
+		return fmt.Errorf("log_limit result")
+	}
+	if f.Entry != "" && (f.Project == "" || !entrySlugRE.MatchString(f.Entry)) {
+		return fmt.Errorf("log_limit entry")
+	}
+	switch f.Reason {
+	case LogLimitUnhealthy, LogLimitDown, LogLimitBusy, LogLimitRefused, LogLimitFailed:
+		return nil
+	default:
+		return fmt.Errorf("log_limit reason")
+	}
+}
 
 // checkAutoAction is agent-protocol v1.9 item 5.
 func checkAutoAction(f AutoAction) error {
@@ -147,7 +204,7 @@ func checkAutoAction(f AutoAction) error {
 		return fmt.Errorf("auto_action target")
 	}
 	switch f.Action {
-	case "restart", "rollback", "gave_up":
+	case "restart", "rollback", "gave_up", ActionLogLimit:
 	default:
 		return fmt.Errorf("auto_action action")
 	}

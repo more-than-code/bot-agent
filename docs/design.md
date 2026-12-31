@@ -92,6 +92,7 @@ Image tasks add four checks after the host, expiry, kind, and closed-key checks,
 | `/var/lib/bot-agent/spool/` | 0700 | Unacked metric batches (≤ 24 h or 50 MiB, oldest dropped first) |
 | `/var/lib/bot-agent/tasks/` | 0700 | Phase 2 task results until acked |
 | `/var/lib/bot-agent/results/` | 0700 | v1.21 detached deploy results (`<task_id>.json`, 0600) until `task_result_ack` (≤ 100 files, ≤ 7 days, oldest dropped first) |
+| `/var/lib/bot-agent/log-limits.json` | 0600 | v1.44 log limits, today's checks and the last reports |
 | `/var/lib/bot-agent/owned` | 0600 | Phase 2 owned container names |
 
 ## systemd unit (sketch; Joe installs)
@@ -169,6 +170,16 @@ The edge's log lines (agent-protocol v1.42, `docs/spec-edge-log-fields.md`). `ed
 Reading that log (agent-protocol v1.43, bot-control-plane `docs/spec-builtin-services.md` section 5). Task `edge_logs` and the read-only helper verb `edge.logs`, spec exactly `{"lines": 1..1000}`. `doEdgeLogs` (`internal/runner/edge.go`) finds the container with `edgeSlot`, the ownership check of `edge.status`, so the request can't choose a container, a path or a time. A container without the label `dev.deploybot.edge_log=1` can hold visitors' addresses: it is refused `log_outdated` and its log is not read; the next `edge_apply` makes it new. The regex redaction and the byte caps are those of `container_logs`. No edge answers no lines. Like `edge.stop` it works with the policy key off. Hello says `programs.edge_logs: true`, a constant of the release.
 
 Rollback for containers: `images = []`, or an empty `projects` list, makes the helper refuse image verbs. Containers already created keep running. Removing `/var/run/docker.sock` from `ReadWritePaths` is the other switch.
+
+### Age limit of logs (agent-protocol v1.44)
+
+Spec: `docs/spec-log-age-limit.md`. Docker deletes a log only with its container, so the agent makes a container new when its oldest line is about to pass the project's limit.
+
+- **Who decides what.** The server sends the limits (`config.log_limits`). The agent decides when a container is due and whether the new one is healthy (`internal/agent/run/logage.go`). The helper does each step from the project and entry names alone, under the entry's lock (`internal/runner/renew.go`).
+- **`container_renew`** reads the container's settings from Docker inspect and creates the same again: only the fields `buildCreate` can set, and only when `ownSettings` finds that Deploybot wrote them. The original is stopped and renamed to `-old`; the new container carries the label `dev.deploybot.renew_of` with the original's id. The files on the host stay where they are, so both containers use the same slot. Every step that fails puts the original back.
+- **Unsettled** is a parked original whose id the current container's label names, or one without a current container. The agent ends it with `container_drop_kept` or `container_renew_undo`; after a restart it does so before anything else.
+- **State:** `log-limits.json` ("State on disk"), so the limits hold while the API is away and after a restart.
+- **Proof on a real Docker:** `go test -tags dockertest -run OnDocker ./internal/runner`, by hand, before a change to `renew.go`.
 
 ## Installer and `policy check`
 
