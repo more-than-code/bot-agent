@@ -1,6 +1,6 @@
 # Spec: delete logs after a set number of days (api-v1 v1.153, agent-protocol v1.44)
 
-**Status:** Rev 1, proposal. Waits for Joe. No code before the approval.
+**Status:** Rev 1, approved by Joe on 2026-12-31 ("Yes, per project, off by default"). Not built yet.
 **Item:** Defect Drainer DEF-20261231-delete-logs-after-a-set-number-of-days-o-waq5 (requirement, P2).
 **Tier:** 3 (root helper, API, migration 0092, agent protocol). Two pull requests: bot-agent and bot-control-plane.
 **Timing:** no hurry; after the moves to apps-syd1.
