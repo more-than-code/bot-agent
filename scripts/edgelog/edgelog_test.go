@@ -5,8 +5,17 @@
 //
 //	cd scripts/edgelog && go test -count=1 ./...
 //
-// It needs ports 80 and 443 (root, or a free
-// net.ipv4.ip_unprivileged_port_start). README.md says when to run it.
+// It takes ports 80 and 443 on the machine, so run it as root or in a
+// container. go test ./... from the repo root does not run it.
+//
+// Run it before the edge's image moves (PinnedImage and PinnedCaddy in
+// internal/agent/edge/edge.go) and before a change to the two parts. For a new
+// image, first set this module's Caddy to the image's version:
+//
+//	go get github.com/caddyserver/caddy/v2@vX.Y.Z && go mod tidy
+//
+// TestEdgeLogTestUsesPinnedCaddy in the change gates fails while the two
+// differ. Paste the result into the pull request.
 package edgelog
 
 import (
