@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	_ "time/tzdata" // a log limit names its time zone; a host may have no zone files
 
 	"github.com/more-than-code/bot-agent/internal/agent/config"
 	"github.com/more-than-code/bot-agent/internal/agent/hostfiles"

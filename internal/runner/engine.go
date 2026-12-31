@@ -15,6 +15,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/more-than-code/bot-agent/internal/agent/edge"
 	"github.com/more-than-code/bot-agent/internal/agent/images"
@@ -62,6 +63,9 @@ type engine interface {
 	Rename(ctx context.Context, id, name string) error
 	Remove(ctx context.Context, id string) error
 	Logs(ctx context.Context, id string, lines int) ([]byte, bool, error)
+	// Settings and OldestLine are agent-protocol v1.44 (renew.go).
+	Settings(ctx context.Context, id string) (settings, error)
+	OldestLine(ctx context.Context, id string, last int) (time.Time, bool, error)
 	VolumeInspect(ctx context.Context, name string) (volumeInfo, error)
 	VolumeCreate(ctx context.Context, name, host, project string) error
 	NetworkInspect(ctx context.Context, name string) (networkInfo, error)
@@ -97,6 +101,8 @@ type inspected struct {
 	Image        string
 	Labels       map[string]string
 	Ports        []portView
+	// Restarts is false for the restart policy "no", which a job has.
+	Restarts bool
 }
 
 type portView struct {
@@ -771,7 +777,12 @@ func parseInspect(body []byte) (inspected, error) {
 			StartedAt  string `json:"StartedAt"`
 			FinishedAt string `json:"FinishedAt"`
 		} `json:"State"`
-		RestartCount    int `json:"RestartCount"`
+		RestartCount int `json:"RestartCount"`
+		HostConfig   struct {
+			RestartPolicy struct {
+				Name string `json:"Name"`
+			} `json:"RestartPolicy"`
+		} `json:"HostConfig"`
 		NetworkSettings struct {
 			Ports map[string][]struct {
 				HostIP   string `json:"HostIp"`
@@ -787,6 +798,7 @@ func parseInspect(body []byte) (inspected, error) {
 		ExitCode: raw.State.ExitCode, RestartCount: raw.RestartCount,
 		StartedAt: raw.State.StartedAt, FinishedAt: raw.State.FinishedAt,
 		Image: raw.Config.Image, Labels: raw.Config.Labels,
+		Restarts: raw.HostConfig.RestartPolicy.Name != "" && raw.HostConfig.RestartPolicy.Name != "no",
 	}
 	for key, binds := range raw.NetworkSettings.Ports {
 		cp, ok := containerPort(key)

@@ -173,6 +173,9 @@ type Programs struct {
 	// not inside Edge: an API that does not know a key drops it at the top
 	// level (v1.31) but refuses the whole programs object for a nested one.
 	EdgeLogs bool `json:"edge_logs,omitempty"`
+	// LogLimits is the v1.44 flag: this agent keeps config.log_limits and
+	// sends log_limit frames. This agent always sets it.
+	LogLimits bool `json:"log_limits,omitempty"`
 	// ImageCleanup is the v1.38 opt-in: true only when images are on and
 	// image_cleanup = true. It is always sent, false included, so the server
 	// can tell a host with the switch off from an agent without the tasks.
@@ -292,6 +295,30 @@ type Config struct {
 	// AutoActionLines lets auto_action carry lines (v1.29 item 4). The
 	// server sends it only to a host that advertised it. Absent is false.
 	AutoActionLines bool `json:"auto_action_lines,omitempty"`
+	// LogLimits is the age limits of the logs on this host (v1.44). The
+	// server sends it only to a host that advertised it. Absent is no limit.
+	LogLimits *LogLimits `json:"log_limits,omitempty"`
+}
+
+// LogLimits is config.log_limits (agent-protocol v1.44). A project without a
+// limit is not listed; Edge is null when the edge has none.
+type LogLimits struct {
+	Projects []ProjectLogLimit `json:"projects"`
+	Edge     *LogLimit         `json:"edge"`
+}
+
+// ProjectLogLimit is one project's limit.
+type ProjectLogLimit struct {
+	Project string `json:"project"`
+	LogLimit
+}
+
+// LogLimit is a limit in days, and the hour of the day in which the host may
+// pause an app to keep it. TZ is an IANA time zone name.
+type LogLimit struct {
+	Days int    `json:"days"`
+	Hour int    `json:"hour"`
+	TZ   string `json:"tz"`
 }
 
 // Enroll is the first frame on an unauthenticated connection.
@@ -566,6 +593,9 @@ type AutoAction struct {
 	// before the action: at most 50 lines, each at most 2048 bytes, sent
 	// only while config.auto_action_lines is set.
 	Lines []string `json:"lines,omitempty"`
+	// Since is the time of the oldest of Lines (v1.44), so the server deletes
+	// them by their own age. Sent only while the config has log_limits.
+	Since string `json:"since,omitempty"`
 }
 
 // AutoActionAck stops resending an auto_action.
@@ -573,6 +603,23 @@ type AutoActionAck struct {
 	V    int    `json:"v"`
 	Type string `json:"type"`
 	ID   string `json:"id"`
+}
+
+// LogLimitReport is the log_limit frame (agent-protocol v1.44): the last daily
+// check of a project's containers, or of the edge when Project is "". The
+// latest one of each is sent after a check and on every connection; there is
+// no ack. Days is the limit the check used.
+type LogLimitReport struct {
+	V       int    `json:"v"`
+	Type    string `json:"type"`
+	Project string `json:"project"`
+	Days    int    `json:"days"`
+	At      string `json:"at"`
+	Result  string `json:"result"`
+	// Entry and Reason name the first container the limit could not be kept
+	// for; both are "" when Result is ok. Entry is "" for the edge.
+	Entry  string `json:"entry"`
+	Reason string `json:"reason"`
 }
 
 // ConfigUpdate replaces the running config.

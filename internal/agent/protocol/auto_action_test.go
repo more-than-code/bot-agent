@@ -25,6 +25,7 @@ func TestValidateAutoAction(t *testing.T) {
 		{"null digest", "digest", nil, true},
 		{"gave_up", "action", "gave_up", true},
 		{"rollback", "action", "rollback", true},
+		{"log_limit", "action", "log_limit", true},
 		{"error result", "result", "error", true},
 		{"reason 200 bytes", "reason", strings.Repeat("x", 200), true},
 		{"reason 201 bytes", "reason", strings.Repeat("x", 201), false},

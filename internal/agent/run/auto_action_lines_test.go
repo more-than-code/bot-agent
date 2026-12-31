@@ -240,3 +240,28 @@ func TestRemovePrevHello(t *testing.T) {
 		t.Fatalf("%+v", p)
 	}
 }
+
+// Agent-protocol v1.44: a server with log limits gets the age of the lines, or
+// no lines. Another server never gets the new key.
+func TestAutoActionLinesSince(t *testing.T) {
+	ctx := context.Background()
+	a, h := logRun(t)
+	h.add("web", "", "running", true, 20)
+	want := protocol.FormatTime(h.clock.now().Add(-20 * 24 * time.Hour))
+	if lines, since := a.autoTail(ctx, "acme", "web"); len(lines) != 1 || since != want {
+		t.Fatalf("%q %q", lines, since)
+	}
+	h.refuse[images.VerbLogs] = "docker"
+	if lines, since := a.autoTail(ctx, "acme", "web"); lines != nil || since != "" {
+		t.Fatalf("%q %q", lines, since)
+	}
+	delete(h.refuse, images.VerbLogs)
+	h.refuse[images.VerbLogAge] = "docker"
+	if lines, since := a.autoTail(ctx, "acme", "web"); lines != nil || since != "" {
+		t.Fatalf("%q %q", lines, since)
+	}
+	a.setLogLimits(nil)
+	if lines, since := a.autoTail(ctx, "acme", "web"); len(lines) != 1 || since != "" {
+		t.Fatalf("%q %q", lines, since)
+	}
+}

@@ -211,6 +211,10 @@ func (a *agent) steady(ctx context.Context, c *websocket.Conn) error {
 	if err := a.sendAuto(sess, w, a.autoSent); err != nil {
 		return err
 	}
+	// v1.44: the last daily check of each log limit.
+	if err := a.sendLogReports(sess, w); err != nil {
+		return err
+	}
 	// v1.18 item 5: host_files_status at hello.
 	if err := a.sendHostFiles(sess, w); err != nil {
 		return err
@@ -291,6 +295,11 @@ func (a *agent) loop(ctx context.Context, w *writer, events <-chan incoming, err
 				a.autoSent = map[string]bool{}
 			}
 			if err := a.sendAuto(ctx, w, a.autoSent); err != nil {
+				return err
+			}
+		case <-a.logs.wake.wake():
+			stop()
+			if err := a.sendLogReports(ctx, w); err != nil {
 				return err
 			}
 		case <-a.upgradeWake.wake():

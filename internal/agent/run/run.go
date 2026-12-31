@@ -78,6 +78,9 @@ type Options struct {
 	MachineID string
 	// SuperviseEvery is the health supervisor poll. Zero means 15s.
 	SuperviseEvery time.Duration
+	// LogAgeEvery is how often the agent looks whether a log limit's daily
+	// check is due. Zero means one minute.
+	LogAgeEvery time.Duration
 	// HostFilesEvery is the host_files_status period. Zero means 10 minutes.
 	HostFilesEvery time.Duration
 	// UpgradePollEvery and UpgradePollFor are the v1.20 result polling
@@ -116,6 +119,9 @@ func (o Options) withDefaults() Options {
 	}
 	if o.SuperviseEvery <= 0 {
 		o.SuperviseEvery = superviseEvery
+	}
+	if o.LogAgeEvery <= 0 {
+		o.LogAgeEvery = logAgeEvery
 	}
 	if o.GroupPath == "" {
 		o.GroupPath = policy.DefaultGroup
@@ -223,6 +229,11 @@ func Run(ctx context.Context, opt Options) error {
 	a.noteUnlistedUnits(ctx)
 	if pol.ImagesEnabled() {
 		go a.supervise(ctx)
+	}
+	// v1.44: the limits as last sent, so they hold while the API is away.
+	a.loadLogLimits()
+	if pol.ImagesEnabled() || edgeOn(pol) {
+		go a.keepLogLimits(ctx)
 	}
 	for {
 		if ctx.Err() != nil {
@@ -336,6 +347,8 @@ type agent struct {
 	entries entryLocks
 	super   supervisor
 	autoq   autoQueue
+	// logs is the v1.44 log limits with their daily checks.
+	logs logLimits
 	// autoSent is the auto_action ids sent on the current connection.
 	// Only the session goroutine touches it.
 	autoSent map[string]bool
