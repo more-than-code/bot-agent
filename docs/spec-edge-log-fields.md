@@ -1,6 +1,6 @@
 # Spec: the edge's log keeps the fault, not the visitor (agent-protocol v1.42)
 
-**Status:** Rev 1, 2026-12-30. Waits for Joe's approval; no code before it. Claims agent-protocol v1.42.
+**Status:** Rev 2, 2026-12-31 (the page path is left out too). Waits for Joe's approval; no code before it. Claims agent-protocol v1.42.
 **Item:** Defect Drainer DEF-20261230-web-server-on-hosts-keep-visitors-addres-30kv (requirement, P2).
 **Tier:** 3 (root helper). bot-agent only: no change to bot-control-plane, api-v1, a migration, `runner.toml` or the installer.
 **Needed by:** live on apps-syd1 before 1 February 2027.
@@ -13,21 +13,20 @@ The edge (Caddy, container `deploybot-edge`) writes no request log. It writes a 
 |---|---|
 | time, level | visitor's IP address and port |
 | app: hostname, and the local port in the reason | every request header |
-| method and path | the query (everything from `?`) |
+| method | the page address: path and query |
 | status, duration, error ID | |
 | reason, such as `dial tcp 127.0.0.1:3000: connect: connection refused` | |
 
 A reason that names the far end of a visitor's connection says `visitor` in its place.
 
-The path stays because it tells which page or call failed. An app that puts personal data in its paths still has it in these lines.
+The path is left out because an app decides what its paths hold, and Deploybot can't tell a harmless one from a private one. The app, the time and the reason are enough to find an app that is down. For a fault on one page, look in the app's own log at that time.
 
 ## Change
 
 The helper adds two fixed parts to the config it gets from the server, just before Caddy sees it. Both are constants in the binary. Nothing from the server, the agent or `runner.toml` goes into them, and none of those can turn them off.
 
 1. **`logging`**, on Caddy's default log:
-   - a `filter` encoder around `json` deletes `remote`, `remote_addr`, `remote_ip`, `remote_port`, `user_agent`, `request>remote_ip`, `request>remote_port`, `request>client_ip` and `request>headers`;
-   - in `uri` and `request>uri` it removes `\?.*`;
+   - a `filter` encoder around `json` deletes `remote`, `remote_addr`, `remote_ip`, `remote_port`, `user_agent`, `request>remote_ip`, `request>remote_port`, `request>client_ip`, `request>headers`, `uri` and `request>uri`;
    - in `error` and `msg` it replaces `(:(?:80|443)->)\S+` with `${1}visitor:`;
    - the logger `http.stdlib` is left out. At the default level it only writes crash traces of Caddy itself, as free text.
 2. **`errors`**, on each server: for a status of 500 to 599, one route with the handler `error`. Caddy can't filter a line's own message. With this route the message is a fixed text, and the reason moves into the field `first_error.msg`, where part 1 applies. The visitor's answer doesn't change.
@@ -36,7 +35,7 @@ A line then reads (shortened):
 
 ```json
 {"level":"error","ts":1798674658.2,"logger":"http.log.error","msg":"error handling handler error",
- "request":{"proto":"HTTP/1.1","method":"GET","host":"app.example.com","uri":"/page/one"},
+ "request":{"proto":"HTTP/1.1","method":"GET","host":"app.example.com"},
  "duration":0.0004,
  "first_error":{"msg":"dial tcp 127.0.0.1:3000: connect: connection refused","status":502,"err_id":"z4uikzxn5"}}
 ```
@@ -62,7 +61,7 @@ This uses the path an image change already takes, including the way back: if the
 2. `upgrade_agent` on each host with the edge on: apps-syd1, ops-vm-aue, ip-10-0-30-14 and deploybot-suse (read 2026-12-30). The others get it with their next upgrade.
 3. The upgraded agent reconnects, and the server sends the full edge config on every connect, as it does today. The helper then makes the container new. Nobody has to do anything on the host, and no server release is needed.
 
-**Short pause, once per host.** All sites on the host refuse new connections while the container is replaced: a few seconds, and up to 30 when a long request is still running, because Docker waits that long for Caddy to finish. Open WebSockets close and have to reconnect. Upgrade apps-syd1 at a quiet time, best in January's first half, so that there is time to correct something.
+**Short pause, once per host.** All sites on the host refuse new connections while the container is replaced: a few seconds, and up to 30 when a long request is still running, because Docker waits that long for Caddy to finish. Open WebSockets close and have to reconnect. Upgrade apps-syd1 first, before its first visitors if the release is ready by then, otherwise soon after: the upgrade removes the lines written until then.
 
 **Check on the host's side:** the edge shows `applied` after the upgrade. Then a request to a test hostname whose app is stopped, and a look at the new line through a host session or by the host's root.
 
@@ -95,7 +94,7 @@ This uses the path an image change already takes, including the way back: if the
 
 ## Tried on Caddy 2.11.9
 
-Built from the same version's source, with a config of the server's shape, on 2026-12-30: app down, app closing early, broken answer, upload and download cut off by the visitor (HTTP/1.1), bad chunk, a certificate-check address on port 80, HTTP/2 and HTTP/3, and loading the new config into a running Caddy. No line had the test visitor's address, header values or query. The 502 answer was the same as before over HTTP/2. A request the visitor gave up on still writes no line. Stopping took 4 ms with an open WebSocket and as long as the request ran (12 s in the test) with a request in progress. Not tried: the container itself, since this environment has no Docker.
+Built from the same version's source, with a config of the server's shape, on 2026-12-30: app down, app closing early, broken answer, upload and download cut off by the visitor (HTTP/1.1), bad chunk, a certificate-check address on port 80, HTTP/2 and HTTP/3, and loading the new config into a running Caddy. No line had the test visitor's address, header values, path or query. The 502 answer was the same as before over HTTP/2. A request the visitor gave up on still writes no line. Stopping took 4 ms with an open WebSocket and as long as the request ran (12 s in the test) with a request in progress. Not tried: the container itself, since this environment has no Docker.
 
 ## Done when
 
