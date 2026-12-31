@@ -67,6 +67,8 @@ type fakeCtr struct {
 	// oldest is the time of the first log line, sent when a log is read with
 	// timestamps; zero is an empty log.
 	oldest time.Time
+	// tail is the same for a read of only the last lines, or zero for oldest.
+	tail time.Time
 }
 
 type fakeVol struct {
@@ -543,7 +545,11 @@ func (f *fakeDocker) serveContainer(w http.ResponseWriter, r *http.Request, rest
 		}
 		w.WriteHeader(http.StatusOK)
 		if r.URL.Query().Get("timestamps") == "1" {
-			_, _ = w.Write(stampedLog(c.oldest))
+			at := c.oldest
+			if r.URL.Query().Get("tail") != "" && !c.tail.IsZero() {
+				at = c.tail
+			}
+			_, _ = w.Write(stampedLog(at))
 			return
 		}
 		_, _ = w.Write(f.logBody)

@@ -63,7 +63,7 @@ func (h *logHost) view(name string) *images.LogAgeView {
 	v := &images.LogAgeView{State: c.state, Restarts: c.restarts}
 	if !c.oldest.IsZero() {
 		s := c.oldest.Format(time.RFC3339Nano)
-		v.OldestLine = &s
+		v.OldestLine, v.SavedLine = &s, &s
 	}
 	return v
 }
@@ -243,7 +243,7 @@ func report(t *testing.T, a *agent, project string) string {
 
 func TestLogLimitRenewsRunning(t *testing.T) {
 	a, h := logRun(t)
-	h.add("web", "", "running", true, 28)
+	oldest := h.add("web", "", "running", true, 28).oldest
 	h.add("web", "-prev", "exited", true, 40)
 	h.add("young", "", "running", true, 27)
 	h.add("young", "-prev", "exited", true, 1)
@@ -256,7 +256,8 @@ func TestLogLimitRenewsRunning(t *testing.T) {
 	}
 	q := a.autoq.list()
 	if len(q) != 1 || q[0].Action != "log_limit" || q[0].Result != "ok" || q[0].Entry != "web" || q[0].Digest == nil ||
-		q[0].Reason != "log limit of 30 days: made new" || !reflect.DeepEqual(q[0].Lines, []string{"line of id1"}) {
+		q[0].Reason != "log limit of 30 days: made new" || !reflect.DeepEqual(q[0].Lines, []string{"line of id1"}) ||
+		q[0].Since != protocol.FormatTime(oldest) {
 		t.Fatalf("%+v", q)
 	}
 	validFrame(t, q[0])

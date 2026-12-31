@@ -229,11 +229,18 @@ type LogAge struct {
 
 // LogAgeView is one container. Restarts is false for the restart policy "no".
 // OldestLine is the time Docker stored the oldest line, null without lines.
+// SavedLine is the same for the last SavedLines lines, of the current container
+// only.
 type LogAgeView struct {
 	State      string  `json:"state"`
 	Restarts   bool    `json:"restarts"`
 	OldestLine *string `json:"oldest_line"`
+	SavedLine  *string `json:"saved_line"`
 }
+
+// SavedLines is how many of a log's last lines an auto_action carries at most
+// (agent-protocol v1.29).
+const SavedLines = 50
 
 // ListRequest is the empty object container_list requires.
 type ListRequest struct{}

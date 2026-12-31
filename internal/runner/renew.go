@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -198,9 +199,10 @@ func ownSettings(s settings, project, entry string) bool {
 // oldestLineBytes holds a log frame's header and Docker's timestamp.
 const oldestLineBytes = 64
 
-// OldestLine is the time Docker stored the first line of a container's log.
-// It reads the start of the whole log and then hangs up.
-func (e *engineClient) OldestLine(ctx context.Context, id string) (time.Time, bool, error) {
+// OldestLine is the time Docker stored the first line of a container's log, or
+// of its last lines when last is above 0. It reads the start of the answer and
+// then hangs up.
+func (e *engineClient) OldestLine(ctx context.Context, id string, last int) (time.Time, bool, error) {
 	p, err := containerPath(id, "/logs")
 	if err != nil {
 		return time.Time{}, false, err
@@ -209,6 +211,9 @@ func (e *engineClient) OldestLine(ctx context.Context, id string) (time.Time, bo
 	q.Set("stdout", "1")
 	q.Set("stderr", "1")
 	q.Set("timestamps", "1")
+	if last > 0 {
+		q.Set("tail", strconv.Itoa(last))
+	}
 	code, body, _, err := e.exchange(ctx, http.MethodGet, p, q, nil, nil, oldestLineBytes, false)
 	if err != nil || code != http.StatusOK {
 		return time.Time{}, false, errEngine
@@ -273,7 +278,7 @@ func doLogAge(ctx context.Context, in []byte, pol policy.Policy, sys Sys) []byte
 			if !v.sl.found {
 				continue
 			}
-			view, err := logAgeOf(ctx, eng, v.sl.id)
+			view, err := logAgeOf(ctx, eng, v.sl.id, v.into == &out.Current)
 			if errors.Is(err, errNotFound) {
 				continue
 			}
@@ -286,16 +291,23 @@ func doLogAge(ctx context.Context, in []byte, pol policy.Policy, sys Sys) []byte
 	})
 }
 
-func logAgeOf(ctx context.Context, eng engine, id string) (*images.LogAgeView, error) {
+func logAgeOf(ctx context.Context, eng engine, id string, tail bool) (*images.LogAgeView, error) {
 	in, err := eng.Inspect(ctx, id)
 	if err != nil {
 		return nil, err
 	}
-	at, found, err := eng.OldestLine(ctx, id)
+	at, found, err := eng.OldestLine(ctx, id, 0)
 	if err != nil {
 		return nil, err
 	}
-	return &images.LogAgeView{State: knownState(in.State), Restarts: in.Restarts, OldestLine: lineTime(at, found)}, nil
+	out := &images.LogAgeView{State: knownState(in.State), Restarts: in.Restarts, OldestLine: lineTime(at, found)}
+	if tail && found {
+		if at, found, err = eng.OldestLine(ctx, id, images.SavedLines); err != nil {
+			return nil, err
+		}
+		out.SavedLine = lineTime(at, found)
+	}
+	return out, nil
 }
 
 func lineTime(at time.Time, found bool) *string {
@@ -554,7 +566,7 @@ func doEdgeLogAge(ctx context.Context, in []byte, sys Sys) []byte {
 	if !cur.found {
 		return edgeOK(edge.LogAgeResult{State: edge.StateAbsent})
 	}
-	at, found, err := eng.OldestLine(ctx, cur.id)
+	at, found, err := eng.OldestLine(ctx, cur.id, 0)
 	if err != nil {
 		return edgeErr(sys, edgeEngReason(err), "")
 	}

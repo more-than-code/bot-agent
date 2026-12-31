@@ -385,15 +385,17 @@ func TestLogAge(t *testing.T) {
 	job["HostConfig"].(map[string]any)["RestartPolicy"] = map[string]any{"Name": "no"}
 	prev := e.seed("mohiguide-web-prev", "exited", job)
 	e.fake.byID[prev].oldest = time.Time{}
+	saved := oldLine.Add(48 * time.Hour)
+	e.fake.ctrs["mohiguide-web"].tail = saved
 	before := len(e.fake.Calls())
 	raw := e.web(images.VerbLogAge)
 	var got images.LogAge
 	if imgCode(t, raw) != "" || images.Decode(raw, &got) != nil {
 		t.Fatalf("%s", raw)
 	}
-	line := oldLine.Format(time.RFC3339Nano)
+	line, tail := oldLine.Format(time.RFC3339Nano), saved.Format(time.RFC3339Nano)
 	want := images.LogAge{
-		Current: &images.LogAgeView{State: "running", Restarts: true, OldestLine: &line},
+		Current: &images.LogAgeView{State: "running", Restarts: true, OldestLine: &line, SavedLine: &tail},
 		Prev:    &images.LogAgeView{State: "exited"},
 	}
 	if !reflect.DeepEqual(got, want) || strings.Contains(string(raw), secret) || mutatedSince(e, before) {

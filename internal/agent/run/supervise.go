@@ -304,7 +304,7 @@ func (a *agent) superviseEntry(ctx context.Context, it images.ContainerInfo, ite
 	name := strings.TrimPrefix(it.Name, "/")
 	// v1.29 item 1: the unhealthy container's tail, read before a restart
 	// or rollback replaces or removes it.
-	lines := a.autoTail(ctx, project, entry)
+	lines, since := a.autoTail(ctx, project, entry)
 	result := "ok"
 	var digest *string
 	if action == autoActionGave {
@@ -326,7 +326,7 @@ func (a *agent) superviseEntry(ctx context.Context, it images.ContainerInfo, ite
 	if dropped := a.autoq.add(protocol.AutoAction{
 		V: protocol.Version, Type: "auto_action", ID: uuid.NewString(),
 		T: protocol.FormatTime(now), Project: project, Entry: entry, Container: name,
-		Action: action, Reason: reason, Result: result, Digest: digest, Lines: lines,
+		Action: action, Reason: reason, Result: result, Digest: digest, Lines: lines, Since: since,
 	}); dropped != "" {
 		a.opt.Log.Printf("bot-agent: drop unacked auto_action id=%s", quoteLog(dropped))
 	}
@@ -338,14 +338,32 @@ func (a *agent) superviseEntry(ctx context.Context, it images.ContainerInfo, ite
 // fails. The supervisor holds no task, so only the helper's own redaction
 // (v1.0.1 patterns and the host's env-file values) applies; the API
 // redacts the project's secret values before storing. Lines are cut to the
-// v1.29 caps, newest kept.
-func (a *agent) autoTail(ctx context.Context, project, entry string) []string {
+// v1.29 caps, newest kept. For a server that keeps log limits (v1.44) the
+// second value is the time of the oldest line; without it no line is sent.
+func (a *agent) autoTail(ctx context.Context, project, entry string) ([]string, string) {
 	if !a.autoLinesOn() {
-		return nil
+		return nil, ""
+	}
+	since := ""
+	if a.logLimitsKnown() {
+		// Read before the lines: a line that comes in between is newer.
+		age, reason := a.logAge(ctx, logEntry{project: project, entry: entry})
+		if reason != "" || age.Current == nil || age.Current.SavedLine == nil {
+			return nil, ""
+		}
+		at, err := time.Parse(time.RFC3339Nano, *age.Current.SavedLine)
+		if err != nil {
+			return nil, ""
+		}
+		since = protocol.FormatTime(at)
 	}
 	cctx, cancel := context.WithTimeout(ctx, actionStatusTimeout)
 	defer cancel()
-	return capAutoLines(a.tailImage(cctx, project, entry, redact.Exact{}, logSecrets{}))
+	lines := capAutoLines(a.tailImage(cctx, project, entry, redact.Exact{}, logSecrets{}))
+	if lines == nil {
+		since = ""
+	}
+	return lines, since
 }
 
 func (a *agent) autoLinesOn() bool {
@@ -500,6 +518,9 @@ func (a *agent) sendAuto(ctx context.Context, w *writer, sent map[string]bool) e
 		// a frame with them, so they are left out.
 		if !lines {
 			f.Lines = nil
+		}
+		if !lines || !limits {
+			f.Since = ""
 		}
 		if err := w.Send(ctx, f); err != nil {
 			return err

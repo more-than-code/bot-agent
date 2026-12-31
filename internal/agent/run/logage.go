@@ -451,7 +451,7 @@ func (a *agent) checkEntryLog(ctx context.Context, e logEntry, days int) string 
 		return ""
 	}
 	// The last lines, read before their log goes.
-	lines := a.autoTail(ctx, e.project, e.entry)
+	lines, since := a.autoTail(ctx, e.project, e.entry)
 	did := "made new"
 	switch {
 	case cur.State != "exited" && cur.State != "dead" && cur.State != "created":
@@ -468,12 +468,12 @@ func (a *agent) checkEntryLog(ctx context.Context, e logEntry, days int) string 
 		did = "removed"
 		reason = a.entryVerb(ctx, images.VerbRemove, e)
 	}
-	a.noteLogLimit(e, days, did, reason, a.runningDigest(ctx, e), lines)
+	a.noteLogLimit(e, days, did, reason, a.runningDigest(ctx, e), lines, since)
 	return reason
 }
 
 // noteLogLimit puts the change with its last lines in the deploy history.
-func (a *agent) noteLogLimit(e logEntry, days int, did, reason string, digest *string, lines []string) {
+func (a *agent) noteLogLimit(e logEntry, days int, did, reason string, digest *string, lines []string, since string) {
 	name, _ := images.ContainerName(e.project, e.entry)
 	text, result := fmt.Sprintf("log limit of %d days: %s", days, did), "ok"
 	if reason != "" {
@@ -482,7 +482,7 @@ func (a *agent) noteLogLimit(e logEntry, days int, did, reason string, digest *s
 	if dropped := a.autoq.add(protocol.AutoAction{
 		V: protocol.Version, Type: "auto_action", ID: uuid.NewString(),
 		T: protocol.FormatTime(a.now()), Project: e.project, Entry: e.entry, Container: name,
-		Action: protocol.ActionLogLimit, Reason: text, Result: result, Digest: digest, Lines: lines,
+		Action: protocol.ActionLogLimit, Reason: text, Result: result, Digest: digest, Lines: lines, Since: since,
 	}); dropped != "" {
 		a.opt.Log.Printf("bot-agent: drop unacked auto_action id=%s", quoteLog(dropped))
 	}

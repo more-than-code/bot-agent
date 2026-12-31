@@ -65,7 +65,7 @@ type engine interface {
 	Logs(ctx context.Context, id string, lines int) ([]byte, bool, error)
 	// Settings and OldestLine are agent-protocol v1.44 (renew.go).
 	Settings(ctx context.Context, id string) (settings, error)
-	OldestLine(ctx context.Context, id string) (time.Time, bool, error)
+	OldestLine(ctx context.Context, id string, last int) (time.Time, bool, error)
 	VolumeInspect(ctx context.Context, name string) (volumeInfo, error)
 	VolumeCreate(ctx context.Context, name, host, project string) error
 	NetworkInspect(ctx context.Context, name string) (networkInfo, error)

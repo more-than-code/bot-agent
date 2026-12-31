@@ -217,6 +217,11 @@ func checkAutoAction(f AutoAction) error {
 	if f.Digest != nil && !digestRE.MatchString(*f.Digest) {
 		return fmt.Errorf("auto_action digest")
 	}
+	if f.Since != "" {
+		if _, err := ParseTime(f.Since); err != nil {
+			return err
+		}
+	}
 	if len(f.Lines) > MaxAutoLines {
 		return fmt.Errorf("auto_action lines")
 	}

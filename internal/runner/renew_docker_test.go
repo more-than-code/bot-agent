@@ -74,7 +74,7 @@ func TestRenewOnDocker(t *testing.T) {
 	spec := images.ImageSpec{
 		Kind: "service", Image: ref + ":latest", Restart: "unless-stopped", MemoryMB: &mem,
 		Entrypoint:  []string{"/bin/sh", "-c"},
-		Command:     []string{"trap 'exit 0' TERM; echo run $(date +%s) $PASSWORD; sleep 1000 & wait"},
+		Command:     []string{"trap 'exit 0' TERM; echo run $(date +%s) $PASSWORD; sleep 1; for i in $(seq 50); do echo $i; done; sleep 1000 & wait"},
 		Ports:       []images.Port{{Host: 18080, Container: 80}},
 		Volumes:     []images.Volume{{Name: "data", Target: "/data"}},
 		Networks:    []string{"renewtest"},
@@ -125,7 +125,7 @@ func TestRenewOnDocker(t *testing.T) {
 	}
 	before := inspect(id)
 	docker("exec", "renewtest-web", "sh", "-c", "echo kept > /data/f; echo kept > /var/lib/postgresql/f")
-	time.Sleep(time.Second)
+	time.Sleep(2 * time.Second)
 
 	web := []byte(`{"project":"renewtest","entry":"web"}`)
 	call := func(verb string) []byte { return Handle(ctx, verb, web, sys) }
@@ -139,6 +139,10 @@ func TestRenewOnDocker(t *testing.T) {
 		return a
 	}
 	line := *age().Current.OldestLine
+	// The last 50 lines came a second after the first one.
+	if saved := *age().Current.SavedLine; saved <= line {
+		t.Fatalf("saved line %s, oldest %s", saved, line)
+	}
 	oldLog := docker("inspect", "-f", "{{.LogPath}}", id)
 	if b, err := os.ReadFile(oldLog); err != nil || !strings.Contains(string(b), secret) {
 		t.Fatalf("no old line on disk: %v", err)

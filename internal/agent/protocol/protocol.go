@@ -593,6 +593,9 @@ type AutoAction struct {
 	// before the action: at most 50 lines, each at most 2048 bytes, sent
 	// only while config.auto_action_lines is set.
 	Lines []string `json:"lines,omitempty"`
+	// Since is the time of the oldest of Lines (v1.44), so the server deletes
+	// them by their own age. Sent only while the config has log_limits.
+	Since string `json:"since,omitempty"`
 }
 
 // AutoActionAck stops resending an auto_action.
