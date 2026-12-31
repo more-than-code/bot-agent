@@ -155,7 +155,24 @@ func (e *edgeEnv) edgeLabels(hash string) map[string]string {
 	return map[string]string{
 		images.LabelOwner: images.OwnerValue, images.LabelHost: e.host,
 		images.LabelKind: edge.KindValue, edge.LabelConfigHash: hash,
+		edge.LabelLog: edge.LabelLogValue,
 	}
+}
+
+// oldLabels are the labels of an edge made before agent-protocol v1.42.
+func (e *edgeEnv) oldLabels(hash string) map[string]string {
+	l := e.edgeLabels(hash)
+	delete(l, edge.LabelLog)
+	return l
+}
+
+// withParts is config.json for the server's config cfg.
+func withParts(cfg string) string {
+	b, err := edge.AddLogParts([]byte(cfg))
+	if err != nil {
+		panic(err)
+	}
+	return string(b)
 }
 
 func applyReq(cfg string) []byte {
@@ -245,7 +262,7 @@ func (e *edgeEnv) countCalls(method, path string) int {
 }
 
 // The first apply on a host: pull by the pinned digest, the labelled volume,
-// one host-network container with the exact config as config.json.
+// one host-network container with the config and the log parts as config.json.
 func TestEdgeApplyStarts(t *testing.T) {
 	e := newEdgeEnv(t, edgePolicy)
 	r := edgeDecode(t, e.call(edge.VerbApply, applyReq(edgeConfigA)))
@@ -253,7 +270,7 @@ func TestEdgeApplyStarts(t *testing.T) {
 	if r.Error != "" || r.Outcome != edge.OutcomeStarted || r.ConfigHash != hash || r.Image != edge.Image {
 		t.Fatalf("%+v", r)
 	}
-	if e.config() != edgeConfigA {
+	if e.config() != withParts(edgeConfigA) {
 		t.Fatalf("config %q", e.config())
 	}
 	fi, err := os.Stat(filepath.Join(e.dir, edge.ConfigFile))
@@ -291,6 +308,7 @@ func TestEdgeApplyStarts(t *testing.T) {
 		"Labels": map[string]any{
 			images.LabelOwner: images.OwnerValue, images.LabelHost: e.host,
 			images.LabelKind: "edge", edge.LabelConfigHash: hash,
+			"dev.deploybot.edge_log": "1",
 		},
 		"HostConfig": map[string]any{
 			"NetworkMode":   "host",
@@ -339,7 +357,7 @@ func TestEdgeApplyUnchanged(t *testing.T) {
 	e := newEdgeEnv(t, edgePolicy)
 	hash := edge.HashConfig([]byte(edgeConfigA))
 	e.fake.add(edge.ContainerName, "running", edge.Image, e.edgeLabels(hash))
-	e.writeConfig(edgeConfigA)
+	e.writeConfig(withParts(edgeConfigA))
 	r := edgeDecode(t, e.call(edge.VerbApply, applyReq(edgeConfigA)))
 	if r.Outcome != edge.OutcomeUnchanged || r.ConfigHash != hash || r.Image != edge.Image {
 		t.Fatalf("%+v", r)
@@ -354,20 +372,20 @@ func TestEdgeApplyUnchanged(t *testing.T) {
 	}
 }
 
-// A new config on a running edge is loaded through the admin socket, byte
-// for byte, and only then becomes config.json. The container stays.
+// A new config on a running edge is loaded through the admin socket, with
+// the log parts, and only then becomes config.json. The container stays.
 func TestEdgeApplyReloads(t *testing.T) {
 	e := newEdgeEnv(t, edgePolicy)
 	id := e.fake.add(edge.ContainerName, "running", edge.Image, e.edgeLabels(edge.HashConfig([]byte(edgeConfigA))))
-	e.writeConfig(edgeConfigA)
+	e.writeConfig(withParts(edgeConfigA))
 	r := edgeDecode(t, e.call(edge.VerbApply, applyReq(edgeConfigB)))
 	if r.Outcome != edge.OutcomeApplied || r.ConfigHash != edge.HashConfig([]byte(edgeConfigB)) {
 		t.Fatalf("%+v", r)
 	}
-	if loads := e.caddy.Loads(); len(loads) != 1 || string(loads[0]) != edgeConfigB {
+	if loads := e.caddy.Loads(); len(loads) != 1 || string(loads[0]) != withParts(edgeConfigB) {
 		t.Fatalf("loads %q", loads)
 	}
-	if e.config() != edgeConfigB {
+	if e.config() != withParts(edgeConfigB) {
 		t.Fatalf("config %q", e.config())
 	}
 	if c := e.fake.ctrs[edge.ContainerName]; c == nil || c.id != id || e.countCalls(http.MethodPost, "/containers/create") != 0 {
@@ -380,13 +398,13 @@ func TestEdgeApplyReloads(t *testing.T) {
 func TestEdgeApplyInvalidConfig(t *testing.T) {
 	e := newEdgeEnv(t, edgePolicy)
 	e.fake.add(edge.ContainerName, "running", edge.Image, e.edgeLabels(edge.HashConfig([]byte(edgeConfigA))))
-	e.writeConfig(edgeConfigA)
+	e.writeConfig(withParts(edgeConfigA))
 	e.caddy.refuse = "loading new config: http app module: start: listening on :443: bad\nsecond line"
 	r := edgeDecode(t, e.call(edge.VerbApply, applyReq(edgeConfigB)))
 	if r.Error != edge.ReasonInvalidConfig || r.Detail != "loading new config: http app module: start: listening on :443: bad" {
 		t.Fatalf("%+v", r)
 	}
-	if e.config() != edgeConfigA {
+	if e.config() != withParts(edgeConfigA) {
 		t.Fatalf("config replaced %q", e.config())
 	}
 	if _, err := os.Stat(filepath.Join(e.dir, edgeNewFile)); !os.IsNotExist(err) {
@@ -411,6 +429,9 @@ func TestEdgeApplyRefusals(t *testing.T) {
 		{name: "bad hash", policy: edgePolicy, body: []byte(`{"config":` + edgeConfigA + `,"config_hash":"` + strings.Repeat("0", 64) + `"}`), code: edge.ReasonBadSpec, detail: "config_hash"},
 		{name: "tcp admin", policy: edgePolicy, body: applyReq(`{"admin":{"listen":"localhost:2019"},"apps":{}}`), code: edge.ReasonBadSpec, detail: "admin.listen"},
 		{name: "Admin case", policy: edgePolicy, body: applyReq(`{"admin":{"listen":"unix//run/edge/admin.sock"},"Admin":{"listen":"localhost:2019"},"apps":{}}`), code: edge.ReasonBadSpec, detail: "config.Admin"},
+		{name: "own logging", policy: edgePolicy, body: applyReq(`{"logging":{},` + edgeConfigA[1:]), code: edge.ReasonBadSpec, detail: "config.logging"},
+		{name: "own errors", policy: edgePolicy, body: applyReq(strings.Replace(edgeConfigA, `"listen":[`, `"errors":{},"listen":[`, 1)), code: edge.ReasonBadSpec, detail: "apps.http.servers.a.errors"},
+		{name: "listen spelled otherwise", policy: edgePolicy, body: applyReq(strings.Replace(edgeConfigA, `":443"`, `"\u003a443"`, 1)), code: edge.ReasonBadSpec, detail: "apps.http.servers"},
 		{name: "metadata upstream", policy: edgePolicy, code: edge.ReasonBadSpec, detail: "apps.http.servers.edge.routes[0].handle[0].upstreams[0].dial",
 			body: applyReq(`{"admin":{"listen":"unix//run/edge/admin.sock"},"apps":{"http":{"servers":{"edge":{"listen":[":443"],"routes":[{"match":[{"host":["a.example"]}],"handle":[{"handler":"reverse_proxy","upstreams":[{"dial":"169.254.169.254:80"}]}]}]}}}}}`)},
 		{name: "foreign container", policy: edgePolicy, body: cfg, code: edge.ReasonConflict, setup: func(e *edgeEnv) {
@@ -472,7 +493,7 @@ func TestEdgeOwnPortsNotBusy(t *testing.T) {
 	e := newEdgeEnv(t, edgePolicy)
 	hash := edge.HashConfig([]byte(edgeConfigA))
 	id := e.fake.add(edge.ContainerName, "running", edge.Image, e.edgeLabels(hash))
-	e.writeConfig(edgeConfigA)
+	e.writeConfig(withParts(edgeConfigA))
 	e.listen(80, 5000, 90, "caddy", "0::/system.slice/docker-"+id+".scope")
 	e.listen(443, 5001, 0, "", "")
 	r := edgeDecode(t, e.call(edge.VerbApply, applyReq(edgeConfigA)))
@@ -518,7 +539,7 @@ func TestEdgeApplyRecreates(t *testing.T) {
 				tc.image = edge.Image
 			}
 			old := e.fake.add(edge.ContainerName, tc.state, tc.image, e.edgeLabels(edge.HashConfig([]byte(edgeConfigA))))
-			e.writeConfig(edgeConfigA)
+			e.writeConfig(withParts(edgeConfigA))
 			r := edgeDecode(t, e.call(edge.VerbApply, applyReq(edgeConfigB)))
 			if r.Outcome != edge.OutcomeStarted {
 				t.Fatalf("%+v", r)
@@ -533,7 +554,7 @@ func TestEdgeApplyRecreates(t *testing.T) {
 			if n := e.countCalls(http.MethodPost, "/images/create"); n != tc.pulls {
 				t.Fatalf("pulls %d", n)
 			}
-			if e.config() != edgeConfigB {
+			if e.config() != withParts(edgeConfigB) {
 				t.Fatalf("config %q", e.config())
 			}
 		})
@@ -547,7 +568,7 @@ func TestEdgeApplyStartFails(t *testing.T) {
 		e := newEdgeEnv(t, edgePolicy)
 		if hadPrev {
 			e.fake.add(edge.ContainerName, "exited", edge.Image, e.edgeLabels(edge.HashConfig([]byte(edgeConfigA))))
-			e.writeConfig(edgeConfigA)
+			e.writeConfig(withParts(edgeConfigA))
 		}
 		relisten := e.fake.startHook
 		e.fake.startHook = func(id string) {
@@ -561,7 +582,7 @@ func TestEdgeApplyStartFails(t *testing.T) {
 		}
 		want := ""
 		if hadPrev {
-			want = edgeConfigA
+			want = withParts(edgeConfigA)
 		}
 		if e.config() != want {
 			t.Fatalf("prev=%v config %q", hadPrev, e.config())
@@ -603,7 +624,7 @@ func TestEdgeStop(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			e := newEdgeEnv(t, tc.policy)
 			e.fake.vols[edge.VolumeName] = &fakeVol{driver: "local"}
-			e.writeConfig(edgeConfigA)
+			e.writeConfig(withParts(edgeConfigA))
 			if tc.labels != nil {
 				e.fake.add(edge.ContainerName, "running", edge.Image, tc.labels(e))
 			}
@@ -615,7 +636,7 @@ func TestEdgeStop(t *testing.T) {
 			if gone != (tc.code == "") {
 				t.Fatalf("container gone=%v", gone)
 			}
-			if e.fake.vols[edge.VolumeName] == nil || e.config() != edgeConfigA {
+			if e.fake.vols[edge.VolumeName] == nil || e.config() != withParts(edgeConfigA) {
 				t.Fatal("volume or config removed")
 			}
 		})
@@ -634,7 +655,7 @@ func TestEdgeStatus(t *testing.T) {
 	}
 	id := e.fake.add(edge.ContainerName, "running", edge.Image, e.edgeLabels(hashC))
 	e.fake.byID[id].started = "2026-11-17T10:00:00.123Z"
-	e.writeConfig(edgeConfigA)
+	e.writeConfig(withParts(edgeConfigA))
 	r = edgeDecode(t, e.call(edge.VerbStatus, []byte(`{}`)))
 	if r.State != edge.StateRunning || r.Image != edge.Image || r.ConfigHash != edge.HashConfig([]byte(edgeConfigA)) ||
 		r.StartedAt == nil || *r.StartedAt == "" {
@@ -742,7 +763,7 @@ func TestEdgePortTables(t *testing.T) {
 		e := newEdgeEnv(t, edgePolicy)
 		hash := edge.HashConfig([]byte(edgeConfigA))
 		id := e.fake.add(edge.ContainerName, "running", edge.Image, e.edgeLabels(hash))
-		e.writeConfig(edgeConfigA)
+		e.writeConfig(withParts(edgeConfigA))
 		e.socket("udp", "07", 443, 6101, 91, "caddy", "0::/system.slice/docker-"+id+".scope")
 		if r := edgeDecode(t, e.call(edge.VerbApply, applyReq(edgeConfigA))); r.Outcome != edge.OutcomeUnchanged {
 			t.Fatalf("%+v", r)
@@ -795,7 +816,7 @@ func TestEdgeStartFailRestoresPrevious(t *testing.T) {
 	oldImage := "docker.io/library/caddy@" + digestA
 	hashA := edge.HashConfig([]byte(edgeConfigA))
 	old := e.fake.add(edge.ContainerName, "running", oldImage, e.edgeLabels(hashA))
-	e.writeConfig(edgeConfigA)
+	e.writeConfig(withParts(edgeConfigA))
 	relisten := e.fake.startHook
 	failed := false
 	e.fake.startHook = func(id string) {
@@ -813,7 +834,107 @@ func TestEdgeStartFailRestoresPrevious(t *testing.T) {
 	if c == nil || c.id == old || c.image != oldImage || c.state != "running" || c.labels[edge.LabelConfigHash] != hashA {
 		t.Fatalf("%+v", c)
 	}
-	if e.config() != edgeConfigA || len(e.fake.ctrs) != 1 {
+	if e.config() != withParts(edgeConfigA) || len(e.fake.ctrs) != 1 {
 		t.Fatalf("config %q, %d containers", e.config(), len(e.fake.ctrs))
+	}
+}
+
+// v1.42: a running edge that may hold older log lines is made new once,
+// although its config is the one asked for; then the same apply is unchanged
+// and a new config is loaded without a restart.
+func TestEdgeApplyRemakesForLog(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		labels func(e *edgeEnv, hash string) map[string]string
+		config string
+	}{
+		{"made before v1.42", (*edgeEnv).oldLabels, edgeConfigA},
+		{"no label, parts in the file", (*edgeEnv).oldLabels, withParts(edgeConfigA)},
+		{"bare config loaded by an older helper", (*edgeEnv).edgeLabels, edgeConfigA},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEdgeEnv(t, edgePolicy)
+			hash := edge.HashConfig([]byte(edgeConfigA))
+			old := e.fake.add(edge.ContainerName, "running", edge.Image, tc.labels(e, hash))
+			e.writeConfig(tc.config)
+			r := edgeDecode(t, e.call(edge.VerbApply, applyReq(edgeConfigA)))
+			if r.Outcome != edge.OutcomeStarted || r.ConfigHash != hash {
+				t.Fatalf("%+v", r)
+			}
+			c := e.fake.ctrs[edge.ContainerName]
+			if c == nil || c.id == old || c.state != "running" || !reflect.DeepEqual(c.labels, e.edgeLabels(hash)) {
+				t.Fatalf("%+v", c)
+			}
+			if e.fake.byID[old] != nil || e.config() != withParts(edgeConfigA) {
+				t.Fatalf("old container kept or config %q", e.config())
+			}
+			if e.countCalls(http.MethodPost, "/images/create") != 0 {
+				t.Fatal("pulled the image it already runs")
+			}
+			if r := edgeDecode(t, e.call(edge.VerbApply, applyReq(edgeConfigA))); r.Outcome != edge.OutcomeUnchanged {
+				t.Fatalf("second apply %+v", r)
+			}
+			if r := edgeDecode(t, e.call(edge.VerbApply, applyReq(edgeConfigB))); r.Outcome != edge.OutcomeApplied {
+				t.Fatalf("new config %+v", r)
+			}
+			if n := e.countCalls(http.MethodPost, "/containers/create"); n != 1 {
+				t.Fatalf("%d containers created", n)
+			}
+		})
+	}
+}
+
+// v1.42: when the new container will not start, the edge from before comes
+// back as it was: its own config, no log label. The next apply tries again.
+func TestEdgeRemakeForLogFails(t *testing.T) {
+	e := newEdgeEnv(t, edgePolicy)
+	hash := edge.HashConfig([]byte(edgeConfigA))
+	e.fake.add(edge.ContainerName, "running", edge.Image, e.oldLabels(hash))
+	e.writeConfig(edgeConfigA)
+	relisten := e.fake.startHook
+	fail := true
+	e.fake.startHook = func(id string) {
+		if fail {
+			fail = false
+			e.fake.startFailID = id
+		}
+		relisten(id)
+	}
+	if r := edgeDecode(t, e.call(edge.VerbApply, applyReq(edgeConfigA))); r.Error != edge.ReasonDocker {
+		t.Fatalf("%+v", r)
+	}
+	c := e.fake.ctrs[edge.ContainerName]
+	if c == nil || c.state != "running" || !reflect.DeepEqual(c.labels, e.oldLabels(hash)) || e.config() != edgeConfigA {
+		t.Fatalf("%+v config %q", c, e.config())
+	}
+	if r := edgeDecode(t, e.call(edge.VerbApply, applyReq(edgeConfigA))); r.Outcome != edge.OutcomeStarted {
+		t.Fatalf("retry %+v", r)
+	}
+	if c := e.fake.ctrs[edge.ContainerName]; !reflect.DeepEqual(c.labels, e.edgeLabels(hash)) || e.config() != withParts(edgeConfigA) {
+		t.Fatalf("%+v config %q", c, e.config())
+	}
+}
+
+// A labelled edge whose config.json is gone gets the config loaded, as
+// before v1.42: every config in it had the parts.
+func TestEdgeApplyLoadsWithoutConfigFile(t *testing.T) {
+	e := newEdgeEnv(t, edgePolicy)
+	e.fake.add(edge.ContainerName, "running", edge.Image, e.edgeLabels(hashC))
+	r := edgeDecode(t, e.call(edge.VerbApply, applyReq(edgeConfigA)))
+	if r.Outcome != edge.OutcomeApplied || e.config() != withParts(edgeConfigA) {
+		t.Fatalf("%+v", r)
+	}
+}
+
+// edge_status answers the hash of the server's config, whether config.json
+// holds the parts or an older helper wrote it.
+func TestEdgeStatusHash(t *testing.T) {
+	for name, cfg := range map[string]string{"with parts": withParts(edgeConfigA), "bare": edgeConfigA} {
+		e := newEdgeEnv(t, "")
+		e.fake.add(edge.ContainerName, "running", edge.Image, e.edgeLabels(hashC))
+		e.writeConfig(cfg)
+		if r := edgeDecode(t, e.call(edge.VerbStatus, []byte(`{}`))); r.ConfigHash != edge.HashConfig([]byte(edgeConfigA)) {
+			t.Fatalf("%s: %+v", name, r)
+		}
 	}
 }
