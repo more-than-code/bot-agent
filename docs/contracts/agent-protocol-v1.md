@@ -910,3 +910,11 @@ A value-only env change used to be reported `unchanged` (rule 11 compares digest
 3. Beside v1.39 item 3: only the region is asked for. Google answers with the zone's full name, which holds the project's number; the agent cuts it down to the region at once and never keeps, logs or sends the rest.
 4. The server checks both and turns a bad one into null; the other specs stay.
 5. Old agent, new server: provider and region stay unknown. New agent, old server: the server ignores the two keys.
+
+## v1.42 what the edge's log lines keep (2026-12-31, approved spec `docs/spec-edge-log-fields.md`, Joe "Approve, no page address"; Defect Drainer DEF-20261230-web-server-on-hosts-keep-visitors-addres-30kv; no frame, field, task, result or error code changes; no api-v1 change; no release order; helper only, no `runner.toml` or installer change; no server side)
+
+1. **Two fixed parts.** After the checks of v1.15 item 7 the helper adds `logging` (after the opening brace) and `errors` (before each server's `listen`) to the config, and Caddy runs the result. Both are constants of the agent release. The allowlist does not grow: a config with a `logging` or `errors` of its own is `bad_spec`, and so is one that does not spell each server's listen address as `"listen":[":443"]`.
+2. **What a line keeps:** time, level, host, method, protocol, status, duration, error id and the reason (`first_error.msg`). It has no visitor address or port, request header, path or query. A reason that names the far end of a connection to port 80 or 443 says `visitor` in its place.
+3. **`config_hash`** in the `edge_apply` and `edge_status` results and on the container label stays the hash of the server's config. `config.json` (v1.15 item 3) holds that config with the two parts.
+4. **Label** `dev.deploybot.edge_log=1` on the edge container. When `edge_apply` finds the edge running without it, or a `config.json` without the parts, it makes the container new and answers `started`, also for an equal `config_hash`. The older log lines go with the old container; the certificate volume stays. If the new container does not start, the previous one comes back as it was.
+5. An older agent loads the server's config as it is, with the lines of before; the next upgrade makes the container new again.

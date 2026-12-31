@@ -1,6 +1,6 @@
 # Spec: the edge's log keeps the fault, not the visitor (agent-protocol v1.42)
 
-**Status:** Rev 2, 2026-12-31 (the page path is left out too). Waits for Joe's approval; no code before it. Claims agent-protocol v1.42.
+**Status:** Rev 2, approved by Joe on 2026-12-31 ("Approve, no page address"). Implemented in the same pull request. Agent-protocol v1.42.
 **Item:** Defect Drainer DEF-20261230-web-server-on-hosts-keep-visitors-addres-30kv (requirement, P2).
 **Tier:** 3 (root helper). bot-agent only: no change to bot-control-plane, api-v1, a migration, `runner.toml` or the installer.
 **Needed by:** live on apps-syd1 before 1 February 2027.
@@ -100,8 +100,8 @@ Built from the same version's source, with a config of the server's shape, on 20
 
 - Unit tests: parts added and taken out give the same bytes; hash in result, status and label is the server's; a config with its own `logging` or `errors` is refused; an unexpected `listen` text is refused.
 - Helper tests: a running edge without the label is made new once; the next apply with the same config is `unchanged`; a raw `config.json` under a labelled container is made new; a failed start brings the previous container back; a new config on a labelled container is loaded, not restarted.
-- A test runs the pinned Caddy version with the real parts and repeats the cases above, HTTP/1.1, 2 and 3. It fails when a Caddy update changes these lines. It is a required step before the image pin moves.
-- `docs/design.md`, the v1.42 text in `docs/contracts/agent-protocol-v1.md` and the release notes are updated; the gates the path map selects pass, the race and cross builds included.
+- A test runs the pinned Caddy version with the real parts and repeats the cases above, HTTP/1.1, 2 and 3. It fails when a Caddy update changes these lines. It is a required step before the image pin moves (`scripts/edgelog`).
+- `docs/design.md` and the v1.42 text in `docs/contracts/agent-protocol-v1.md` are updated, and the release's notes tell what changes; the gates the path map selects pass, the race and cross builds included.
 - After the upgrade, apps-syd1's new line is read once and has none of the left-out fields.
 
 ## Not included

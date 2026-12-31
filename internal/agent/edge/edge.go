@@ -48,6 +48,7 @@ const (
 	// are the images package's. The config_hash label is informational: it
 	// is the hash at create time, and a later /load does not change it.
 	// The applied config is config.json; status and unchanged read that.
+	// Both hash the server's config, without the parts of logparts.go.
 	KindValue       = "edge"
 	LabelConfigHash = "dev.deploybot.config_hash"
 
@@ -63,6 +64,10 @@ const (
 // hello says enabled false and the helper refuses edge_disabled before any
 // Docker call, and TestReleaseGateEdgeImageDigestNotPlaceholder fails.
 const PinnedImage = "docker.io/library/caddy@sha256:f971688b2aaf1a26d256de552f17fb13f64fc5ed2dee4cf40c7f9d70cea0e12d"
+
+// PinnedCaddy is the Caddy version of PinnedImage. scripts/edgelog tests the
+// edge's log lines against this version; move both together.
+const PinnedCaddy = "v2.11.9"
 
 const placeholderDigest = "0000000000000000000000000000000000000000000000000000000000000000"
 
