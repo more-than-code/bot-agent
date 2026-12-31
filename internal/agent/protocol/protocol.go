@@ -16,7 +16,7 @@ import (
 
 const (
 	Version      = 1
-	AgentVersion = "0.2.32"
+	AgentVersion = "0.2.33"
 	MaxFrame     = 1 << 20
 	MaxSamples   = 5000
 	CmdlineMax   = 1024
