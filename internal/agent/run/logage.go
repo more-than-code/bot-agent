@@ -426,7 +426,8 @@ func (a *agent) logDue(oldest *string, days int) bool {
 }
 
 // checkEntryLog keeps the limit for one entry's containers. It returns "" when
-// it holds, LogLimitBusy when a task holds the entry, or the reason it failed.
+// it holds, LogLimitBusy when a task holds the entry or its job still runs, or
+// the reason it failed.
 func (a *agent) checkEntryLog(ctx context.Context, e logEntry, days int) string {
 	lk := a.entries.get(e.project, e.entry)
 	if !lk.tryLock() {
@@ -450,11 +451,16 @@ func (a *agent) checkEntryLog(ctx context.Context, e logEntry, days int) string 
 	if cur == nil || !a.logDue(cur.OldestLine, days) {
 		return ""
 	}
+	stopped := cur.State == "exited" || cur.State == "dead" || cur.State == "created"
+	if !stopped && !cur.Restarts {
+		// A job that still runs: a new container would start it again.
+		return protocol.LogLimitBusy
+	}
 	// The last lines, read before their log goes.
 	lines, since := a.autoTail(ctx, e.project, e.entry)
 	did := "made new"
 	switch {
-	case cur.State != "exited" && cur.State != "dead" && cur.State != "created":
+	case !stopped:
 		reason = a.renewRunning(ctx, e)
 		if ctx.Err() != nil {
 			// The next start settles it.
