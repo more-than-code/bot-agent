@@ -28,7 +28,7 @@ func TestCreateBodyCgroupnsHost(t *testing.T) {
 
 func TestEdgeCreateBodyCgroupns(t *testing.T) {
 	for _, mode := range []string{policy.CgroupnsPrivate, policy.CgroupnsHost} {
-		body, err := edgeCreateBody("docker.io/library/caddy@sha256:"+strings.Repeat("a", 64), "0123456789abcdef", strings.Repeat("b", 64), mode)
+		body, err := edgeCreateBody("docker.io/library/caddy@sha256:"+strings.Repeat("a", 64), "0123456789abcdef", strings.Repeat("b", 64), edge.LabelLogValue, mode)
 		if err != nil {
 			t.Fatal(err)
 		}

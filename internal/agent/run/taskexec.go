@@ -45,7 +45,7 @@ func (a *agent) handleTask(ctx context.Context, w *writer, raw []byte) {
 		if a.inflight.has(task.TaskID) {
 			return
 		}
-		a.sendReject(ctx, w, task.TaskID, code)
+		_ = w.Send(ctx, a.refusal(task, code))
 		return
 	}
 	a.taskMu.Lock()
@@ -167,34 +167,40 @@ func (a *agent) runningCount() (int, map[string]bool) {
 	return len(units), have
 }
 
+// refusal is the task_reject for a task that classify refused with code, with
+// the reason an image task may name, and logs it.
+func (a *agent) refusal(task protocol.Task, code string) protocol.TaskReject {
+	rej := protocol.TaskReject{
+		V: protocol.Version, Type: "task_reject", TaskID: task.TaskID, ErrorCode: code,
+	}
+	// agent-protocol v1.23: an image bad_spec names the key that
+	// failed, never its value. Every API ignores an unknown key.
+	if code == "bad_spec" && tasks.ImageKind(task.Kind) {
+		rej.Field = tasks.BadSpecField(task, a.policy)
+	}
+	// agent-protocol v1.33: an image policy_denied names which host
+	// check refused it, from a fixed set.
+	if code == "policy_denied" && tasks.ImageKind(task.Kind) {
+		rej.Cause = tasks.PolicyCause(task, a.policy)
+	}
+	if code == "policy_denied" && task.Kind == unusedimages.Remove {
+		rej.Cause = protocol.CauseImageCleanupOff
+	}
+	switch {
+	case rej.Field != "":
+		a.opt.Log.Printf("bot-agent: task_reject code=%s field=%s", quoteLog(code), quoteLog(rej.Field))
+	case rej.Cause != "":
+		a.opt.Log.Printf("bot-agent: task_reject code=%s cause=%s", quoteLog(code), rej.Cause)
+	default:
+		a.opt.Log.Printf("bot-agent: task_reject code=%s", quoteLog(code))
+	}
+	return rej
+}
+
 func (a *agent) execute(ctx context.Context, task protocol.Task) (protocol.TaskReject, protocol.TaskResult, bool) {
 	code, spec := a.classify(task)
 	if code != "" {
-		rej := protocol.TaskReject{
-			V: protocol.Version, Type: "task_reject", TaskID: task.TaskID, ErrorCode: code,
-		}
-		// agent-protocol v1.23: an image bad_spec names the key that
-		// failed, never its value. Every API ignores an unknown key.
-		if code == "bad_spec" && tasks.ImageKind(task.Kind) {
-			rej.Field = tasks.BadSpecField(task, a.policy)
-		}
-		// agent-protocol v1.33: an image policy_denied names which host
-		// check refused it, from a fixed set.
-		if code == "policy_denied" && tasks.ImageKind(task.Kind) {
-			rej.Cause = tasks.PolicyCause(task, a.policy)
-		}
-		if code == "policy_denied" && task.Kind == unusedimages.Remove {
-			rej.Cause = protocol.CauseImageCleanupOff
-		}
-		switch {
-		case rej.Field != "":
-			a.opt.Log.Printf("bot-agent: task_reject code=%s field=%s", quoteLog(code), quoteLog(rej.Field))
-		case rej.Cause != "":
-			a.opt.Log.Printf("bot-agent: task_reject code=%s cause=%s", quoteLog(code), rej.Cause)
-		default:
-			a.opt.Log.Printf("bot-agent: task_reject code=%s", quoteLog(code))
-		}
-		return rej, protocol.TaskResult{}, false
+		return a.refusal(task, code), protocol.TaskResult{}, false
 	}
 	if tasks.ImageKind(task.Kind) {
 		return protocol.TaskReject{}, a.runImage(ctx, task), true

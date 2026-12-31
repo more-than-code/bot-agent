@@ -91,6 +91,10 @@ func doEdgeApply(ctx context.Context, in []byte, sys Sys) []byte {
 	if err != nil {
 		return edgeErr(sys, edge.ReasonBadSpec, edge.SpecPath(err))
 	}
+	want := edgeConfig{hash: req.ConfigHash}
+	if want.file, err = edge.AddLogParts(req.Config); err != nil {
+		return edgeErr(sys, edge.ReasonBadSpec, edge.SpecPath(err))
+	}
 	unlock, code := lockEdge(sys)
 	if code != "" {
 		return edgeErr(sys, code, "")
@@ -122,37 +126,48 @@ func doEdgeApply(ctx context.Context, in []byte, sys Sys) []byte {
 	if busy {
 		return edgeErr(sys, edge.ReasonPortInUse, portDetail(port, who))
 	}
-	applied, err := st.edgeHash(edge.ConfigFile)
+	applied, err := st.appliedConfig()
 	if err != nil {
 		return edgeErr(sys, storeCode(err), "")
 	}
 	imageOK := cur.found && cur.image == edge.Image
-	if imageOK && running && applied == req.ConfigHash {
-		return edgeOK(edge.ApplyResult{Outcome: edge.OutcomeUnchanged, ConfigHash: applied, Image: edge.Image})
+	// A container from before v1.42, or one an older helper loaded a config
+	// into, is made new: Docker deletes its older log lines with it.
+	keep := imageOK && running && cur.labels[edge.LabelLog] == edge.LabelLogValue && !applied.bare
+	if keep && applied.hash == want.hash {
+		return edgeOK(edge.ApplyResult{Outcome: edge.OutcomeUnchanged, ConfigHash: applied.hash, Image: edge.Image})
 	}
 	if code := ensureEdgeVolume(ctx, eng, host); code != "" {
 		return edgeErr(sys, code, "")
 	}
-	if imageOK && running {
-		return reloadEdge(ctx, sys, st, req)
+	if keep {
+		return reloadEdge(ctx, sys, st, want)
 	}
-	return startEdge(ctx, sys, eng, st, cur, imageOK, host, pol.CgroupnsMode(), req)
+	return startEdge(ctx, sys, eng, st, cur, imageOK, host, pol.CgroupnsMode(), want)
+}
+
+// edgeConfig is the config an apply asks for: file is what Caddy runs and
+// config.json holds (the server's config with edge.AddLogParts), hash is the
+// server's config_hash.
+type edgeConfig struct {
+	file []byte
+	hash string
 }
 
 // reloadEdge loads a new config into the running edge. config.json is
 // replaced only after Caddy accepted it, so a refused config leaves the
 // file and the running config as they were.
-func reloadEdge(ctx context.Context, sys Sys, st *store, req edge.ApplyRequest) []byte {
+func reloadEdge(ctx context.Context, sys Sys, st *store, want edgeConfig) []byte {
 	admin, code := edgeAdmin(sys, st)
 	if code != "" {
 		return edgeErr(sys, code, "")
 	}
-	if err := st.writeEdge(edgeNewFile, req.Config); err != nil {
+	if err := st.writeEdge(edgeNewFile, want.file); err != nil {
 		return edgeErr(sys, storeCode(err), "")
 	}
 	lctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), edgeLoadBudget)
 	defer cancel()
-	detail, err := admin.load(lctx, req.Config)
+	detail, err := admin.load(lctx, want.file)
 	if err != nil {
 		_ = st.unlinkFile(edgeNewFile)
 		if errors.Is(err, errLoad) {
@@ -163,17 +178,18 @@ func reloadEdge(ctx context.Context, sys Sys, st *store, req edge.ApplyRequest) 
 	if _, err := st.renameMoved(edgeNewFile, edge.ConfigFile); err != nil {
 		return edgeErr(sys, storeCode(err), "")
 	}
-	return edgeOK(edge.ApplyResult{Outcome: edge.OutcomeApplied, ConfigHash: req.ConfigHash, Image: edge.Image})
+	return edgeOK(edge.ApplyResult{Outcome: edge.OutcomeApplied, ConfigHash: want.hash, Image: edge.Image})
 }
 
 // startEdge (re)creates the edge with the new config as config.json: the
-// container is missing, stopped, or runs another image. The old container
+// container is missing, stopped, runs another image, or may hold log lines
+// from before agent-protocol v1.42. The old container
 // is removed only after the pinned image is pulled. When the new container
 // cannot be created, started, or will not run the new config, it is
 // removed, the previous config.json is put back and the previous container
 // is recreated from its own image (restorePrevious).
 // cgroupns is the host policy's CgroupnsMode (agent-protocol v1.24).
-func startEdge(ctx context.Context, sys Sys, eng engine, st *store, cur slot, imageOK bool, host, cgroupns string, req edge.ApplyRequest) []byte {
+func startEdge(ctx context.Context, sys Sys, eng engine, st *store, cur slot, imageOK bool, host, cgroupns string, want edgeConfig) []byte {
 	if !imageOK {
 		ref, err := images.Parse(edge.Image)
 		if err != nil {
@@ -183,15 +199,15 @@ func startEdge(ctx context.Context, sys Sys, eng engine, st *store, cur slot, im
 			return edgeErr(sys, edgeEngReason(err), "")
 		}
 	}
-	body, err := edgeCreateBody(edge.Image, host, req.ConfigHash, cgroupns)
+	body, err := edgeCreateBody(edge.Image, host, want.hash, edge.LabelLogValue, cgroupns)
 	if err != nil {
 		return edgeErr(sys, edge.ReasonDocker, "")
 	}
-	prevHash, err := st.edgeHash(edge.ConfigFile)
+	prev, err := st.appliedConfig()
 	if err != nil {
 		return edgeErr(sys, storeCode(err), "")
 	}
-	if err := st.writeEdge(edgeNewFile, req.Config); err != nil {
+	if err := st.writeEdge(edgeNewFile, want.file); err != nil {
 		return edgeErr(sys, storeCode(err), "")
 	}
 	hadPrev, err := st.swapEdgeConfig()
@@ -209,7 +225,7 @@ func startEdge(ctx context.Context, sys Sys, eng engine, st *store, cur slot, im
 	// A socket left by the stopped Caddy would answer nothing; the new one
 	// creates its own.
 	if err := st.unlinkSocket(edge.AdminSocket); err != nil {
-		restorePrevious(fctx, sys, eng, st, "", cur, hadPrev, host, cgroupns, prevHash)
+		restorePrevious(fctx, sys, eng, st, "", cur, hadPrev, host, cgroupns, prev.hash)
 		return edgeErr(sys, storeCode(err), "")
 	}
 	id, err := eng.Create(fctx, edge.ContainerName, body)
@@ -217,22 +233,23 @@ func startEdge(ctx context.Context, sys Sys, eng engine, st *store, cur slot, im
 		err = eng.Start(fctx, id)
 	}
 	if err != nil {
-		restorePrevious(fctx, sys, eng, st, id, cur, hadPrev, host, cgroupns, prevHash)
+		restorePrevious(fctx, sys, eng, st, id, cur, hadPrev, host, cgroupns, prev.hash)
 		return edgeErr(sys, edgeEngReason(err), "")
 	}
 	code, detail := waitEdge(fctx, sys, eng, st, id)
 	if code != "" {
-		restorePrevious(fctx, sys, eng, st, id, cur, hadPrev, host, cgroupns, prevHash)
+		restorePrevious(fctx, sys, eng, st, id, cur, hadPrev, host, cgroupns, prev.hash)
 		return edgeErr(sys, code, detail)
 	}
 	_ = st.unlinkFile(edgePrevFile)
-	return edgeOK(edge.ApplyResult{Outcome: edge.OutcomeStarted, ConfigHash: req.ConfigHash, Image: edge.Image})
+	return edgeOK(edge.ApplyResult{Outcome: edge.OutcomeStarted, ConfigHash: want.hash, Image: edge.Image})
 }
 
 // restorePrevious undoes a failed start: the new container (id, when one
 // was created) is removed, the previous config.json goes back, and the
 // previous container is recreated from its own image with that config and
-// started again if it was running. Failures here are logged, not returned:
+// started again if it was running. It keeps its log label, or the lack of
+// one, so the next apply tries again. Failures here are logged, not returned:
 // the caller already has the error to report.
 func restorePrevious(ctx context.Context, sys Sys, eng engine, st *store, id string, cur slot, hadPrev bool, host, cgroupns, prevHash string) {
 	if id != "" {
@@ -245,7 +262,7 @@ func restorePrevious(ctx context.Context, sys Sys, eng engine, st *store, id str
 	if !cur.found || !hadPrev {
 		return
 	}
-	body, err := edgeCreateBody(cur.image, host, prevHash, cgroupns)
+	body, err := edgeCreateBody(cur.image, host, prevHash, cur.labels[edge.LabelLog], cgroupns)
 	if err == nil {
 		_ = st.unlinkSocket(edge.AdminSocket)
 		var prevID string
@@ -385,9 +402,9 @@ func doEdgeStatus(ctx context.Context, in []byte, sys Sys) []byte {
 		return edgeErr(sys, code, "")
 	}
 	defer closeStore(st)
-	hash := ""
+	var applied appliedConfig
 	if st != nil {
-		if hash, err = st.edgeHash(edge.ConfigFile); err != nil {
+		if applied, err = st.appliedConfig(); err != nil {
 			return edgeErr(sys, storeCode(err), "")
 		}
 	}
@@ -398,7 +415,7 @@ func doEdgeStatus(ctx context.Context, in []byte, sys Sys) []byte {
 	if err != nil {
 		return edgeErr(sys, edgeEngReason(err), "")
 	}
-	res := edge.StatusResult{State: edge.StateStopped, Image: in2.Image, ConfigHash: hash}
+	res := edge.StatusResult{State: edge.StateStopped, Image: in2.Image, ConfigHash: applied.hash}
 	if in2.State == "running" {
 		res.State = edge.StateRunning
 		res.StartedAt = dockerTime(in2.StartedAt)
@@ -489,13 +506,17 @@ type edgeHostConfig struct {
 // image, host network, the data volume at /data and the config directory
 // at /run/edge (writable: Caddy creates its admin socket there). Caddy runs
 // with config.json; that file sets the admin endpoint to the socket.
+// logLabel is the value of edge.LabelLog, "" for none (v1.42).
 // cgroupns is "private" or "host" (Policy.CgroupnsMode, v1.24).
-func edgeCreateBody(image, host, configHash, cgroupns string) ([]byte, error) {
+func edgeCreateBody(image, host, configHash, logLabel, cgroupns string) ([]byte, error) {
 	if _, err := images.Parse(image); err != nil {
 		return nil, err
 	}
 	labels := edgeLabels(host)
 	labels[edge.LabelConfigHash] = configHash
+	if logLabel != "" {
+		labels[edge.LabelLog] = logLabel
+	}
 	return marshalJSON(edgeCreate{
 		Image:  image,
 		Cmd:    []string{"caddy", "run", "--config", edge.ConfigPath},
@@ -602,36 +623,55 @@ func edgeAdmin(sys Sys, st *store) (*caddyAdmin, string) {
 	return newCaddyAdmin(filepath.Join(root, edge.AdminSocket)), ""
 }
 
-// edgeHash is the SHA-256 of a regular file in the edge directory, or ""
-// when it is missing.
-func (s *store) edgeHash(name string) (string, error) {
+// appliedConfig is what config.json holds. hash is the config_hash of the
+// server's config in it, "" when the file is missing. bare is a config
+// without this version's log parts, as an older helper wrote it.
+type appliedConfig struct {
+	hash string
+	bare bool
+}
+
+func (s *store) appliedConfig() (appliedConfig, error) {
+	b, err := s.readEdge(edge.ConfigFile)
+	if err != nil || b == nil {
+		return appliedConfig{}, err
+	}
+	if cfg, ok := edge.StripLogParts(b); ok {
+		return appliedConfig{hash: edge.HashConfig(cfg)}, nil
+	}
+	return appliedConfig{hash: edge.HashConfig(b), bare: true}, nil
+}
+
+// readEdge reads a regular file in the edge directory; nil when it is
+// missing.
+func (s *store) readEdge(name string) ([]byte, error) {
 	fd, err := openat(s.fd, name, syscall.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
 	if errors.Is(err, syscall.ENOENT) {
-		return "", nil
+		return nil, nil
 	}
 	if err != nil {
 		if errors.Is(err, syscall.ELOOP) {
-			return "", errStoreBad
+			return nil, errStoreBad
 		}
-		return "", err
+		return nil, err
 	}
 	f := os.NewFile(uintptr(fd), name)
 	defer f.Close()
 	fi, err := f.Stat()
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	if !fi.Mode().IsRegular() {
-		return "", errStoreBad
+		return nil, errStoreBad
 	}
-	b, err := io.ReadAll(io.LimitReader(f, edge.MaxConfig+1))
+	b, err := io.ReadAll(io.LimitReader(f, edge.MaxApplied+1))
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	if len(b) > edge.MaxConfig {
-		return "", errStoreBad
+	if len(b) > edge.MaxApplied {
+		return nil, errStoreBad
 	}
-	return edge.HashConfig(b), nil
+	return b, nil
 }
 
 // writeEdge writes content as name (root 0444), replacing a leftover
