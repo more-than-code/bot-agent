@@ -240,7 +240,7 @@ edge = true
 - The container's `dev.deploybot.config_hash` label is the hash at creation, for information only. Later configs are loaded without recreating the container. The applied config is `config.json`.
 - While a release carries the placeholder image digest, the edge stays off: hello reports it disabled and the helper refuses `edge_disabled`. (Release builds always carry a real digest.)
 - If a new edge container cannot start, the helper removes it, puts the previous `config.json` back and recreates the previous container from its own image.
-- `edge_stop` and `edge_status` work without the key, so an edge can always be turned off.
+- `edge_stop`, `edge_status` and `edge_logs` work without the key, so an edge can always be turned off and looked at.
 
 **Order of upgrades.** Upgrade the server first (api-v1 v1.35), then the agent (v0.2.11), then add the key and restart the agent: `sudo systemctl restart bot-agent`. An agent older than v0.2.11 rejects the key as `unknown_key`, which turns programs and images off. To go back to an older agent, remove the key first.
 

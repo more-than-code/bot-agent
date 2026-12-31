@@ -165,12 +165,15 @@ func Decide(task protocol.Task, hostID string, now time.Time, services []protoco
 
 // parseEdge is the v1.15 spec check. The policy key is not checked here:
 // an apply on a host whose policy is off gets a task_result edge_disabled,
-// and stop and status are allowed whatever the key says.
+// and stop, status and logs are allowed whatever the key says.
 func parseEdge(task protocol.Task) string {
 	var err error
-	if task.Kind == edge.KindApply {
+	switch task.Kind {
+	case edge.KindApply:
 		_, err = edge.ParseApply(task.Spec)
-	} else {
+	case edge.KindLogs:
+		_, err = edge.ParseLogs(task.Spec)
+	default:
 		err = edge.ParseEmpty(task.Spec)
 	}
 	if err != nil {
