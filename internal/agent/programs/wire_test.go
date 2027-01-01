@@ -33,7 +33,8 @@ func TestImageVerbsStayDistinct(t *testing.T) {
 	for _, verb := range []string{
 		images.VerbPull, images.VerbDeploy, images.VerbRollback, images.VerbRemove,
 		images.VerbStart, images.VerbStop, images.VerbRestart, images.VerbStatus,
-		images.VerbLogs, images.VerbList,
+		images.VerbLogs, images.VerbList, images.VerbLogAge, images.VerbRenew,
+		images.VerbRenewUndo, images.VerbDropKept,
 	} {
 		if !KnownVerb(verb) {
 			t.Fatalf("image verb %s missing from the helper registry", verb)

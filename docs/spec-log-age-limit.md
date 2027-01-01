@@ -1,9 +1,8 @@
 # Spec: delete logs after a set number of days (api-v1 v1.153, agent-protocol v1.44)
 
-**Status:** Rev 1, approved by Joe on 2026-12-31 ("Yes, per project, off by default"). Not built yet.
+**Status:** Rev 1, approved by Joe on 2026-12-31 ("Yes, per project, off by default"). Built; "As built" below has the details the plan left open.
 **Item:** Defect Drainer DEF-20261231-delete-logs-after-a-set-number-of-days-o-waq5 (requirement, P2).
 **Tier:** 3 (root helper, API, migration 0092, agent protocol). Two pull requests: bot-agent and bot-control-plane.
-**Timing:** no hurry; after the moves to apps-syd1.
 
 ## Goal
 
@@ -78,3 +77,16 @@ All lines of that container go at once, the newest ones too. The last 50 are sav
 ## Rollback
 
 Turning the setting off stops it at once. An older agent or API ignores the new fields. The migration only adds columns. Deleted lines can't be brought back.
+
+## As built
+
+- **Stopped apps.** A container that was stopped on purpose is made new without a start. A container that does not run and has no restart policy counts as a finished job, also when its entry is a service set to never restart; the next deploy brings it back.
+- **A job that still runs** is left alone, because a new container would start it again from the beginning. The check looks again within the hour, then reports the job as busy; the container goes at the first check after the job ends. A running service set to never restart looks the same to the agent and is left alone too: its log goes with the next deploy.
+- **The last lines in the deploy history** go by their own age, not by the day they were saved: the agent tells the server how old the oldest of them is.
+- **Health.** The new container has 10 minutes to become healthy. Without a health check of any kind it must run steadily for 30 seconds.
+- **A deploy at the same moment** goes first, or waits for the renewal. An entry that is busy is looked at again within the hour.
+- **`max_containers`** does not count during a renewal: the entry ends with as many containers as it had.
+- **Volumes that an image declares itself** (Docker gives them a random name) are kept with their data. From then on such a volume has a name for Docker, so it stays on the disk when a later deploy replaces the container.
+- **Values from the host's own environment file** stay as they were when the container was made; a deploy reads the file again.
+- **The edge** has no deploy history, so its last lines are not saved.
+- **The hour** that a clock change skips is a day without a check. The two days of margin cover it.

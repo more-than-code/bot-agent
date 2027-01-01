@@ -27,6 +27,9 @@ const (
 	VerbStop   = "edge.stop"
 	VerbStatus = "edge.status"
 	VerbLogs   = "edge.logs"
+	// Agent-protocol v1.44, called by the agent's daily check: no task kind.
+	VerbLogAge = "edge.log_age"
+	VerbRenew  = "edge.renew"
 )
 
 // Names (item 3). The edge has no project.
@@ -134,7 +137,8 @@ func IsKind(kind string) bool {
 
 // IsVerb reports the edge helper verbs.
 func IsVerb(verb string) bool {
-	return verb == VerbApply || verb == VerbStop || verb == VerbStatus || verb == VerbLogs
+	return verb == VerbApply || verb == VerbStop || verb == VerbStatus || verb == VerbLogs ||
+		verb == VerbLogAge || verb == VerbRenew
 }
 
 // VerbFor is the helper verb of a task kind.
@@ -192,6 +196,13 @@ type LogsRequest struct {
 type LogsResult struct {
 	Lines     []string `json:"lines"`
 	Truncated bool     `json:"truncated"`
+}
+
+// LogAgeResult is edge.log_age. OldestLine is the time Docker stored the
+// edge's oldest log line, null without an edge or without lines.
+type LogAgeResult struct {
+	State      string  `json:"state"`
+	OldestLine *string `json:"oldest_line"`
 }
 
 // Refusal is the helper's edge refusal. Detail is a sanitised single line

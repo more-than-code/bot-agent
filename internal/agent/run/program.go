@@ -65,6 +65,7 @@ func (a *agent) helloPrograms() (*protocol.Programs, []string) {
 	p.RemovePrev = true
 	p.ListenerActivity = true
 	p.EdgeLogs = true
+	p.LogLimits = true
 	p.ImageCleanup = a.policy.ImageCleanupEnabled()
 	p.Secrets = true
 	p.Projects = []string{}

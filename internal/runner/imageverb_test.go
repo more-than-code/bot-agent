@@ -61,6 +61,14 @@ type fakeCtr struct {
 	// networks records the endpoints a test seeded. The fake never changes
 	// them, so a test can show a verb left them alone.
 	networks []string
+	// body is the create body, or one a test seeded. inspect returns its
+	// Config and HostConfig, as Docker does (renew_test.go).
+	body []byte
+	// oldest is the time of the first log line, sent when a log is read with
+	// timestamps; zero is an empty log.
+	oldest time.Time
+	// tail is the same for a read of only the last lines, or zero for oldest.
+	tail time.Time
 }
 
 type fakeVol struct {
@@ -443,7 +451,7 @@ func (f *fakeDocker) serveCreate(w http.ResponseWriter, r *http.Request, body []
 	f.next++
 	id := padHex(100 + f.next)
 	c := &fakeCtr{
-		id: id, name: name, state: "created", image: raw.Image, labels: raw.Labels,
+		id: id, name: name, state: "created", image: raw.Image, labels: raw.Labels, body: body,
 		started: "0001-01-01T00:00:00Z", finished: "0001-01-01T00:00:00Z",
 	}
 	f.ctrs[name] = c
@@ -536,6 +544,14 @@ func (f *fakeDocker) serveContainer(w http.ResponseWriter, r *http.Request, rest
 			return
 		}
 		w.WriteHeader(http.StatusOK)
+		if r.URL.Query().Get("timestamps") == "1" {
+			at := c.oldest
+			if r.URL.Query().Get("tail") != "" && !c.tail.IsZero() {
+				at = c.tail
+			}
+			_, _ = w.Write(stampedLog(at))
+			return
+		}
 		_, _ = w.Write(f.logBody)
 	case op == "" && r.Method == http.MethodDelete:
 		if c == nil {
@@ -555,6 +571,10 @@ func (f *fakeDocker) serveContainer(w http.ResponseWriter, r *http.Request, rest
 }
 
 func (f *fakeDocker) writeInspect(w http.ResponseWriter, c *fakeCtr) {
+	if c.body != nil {
+		f.writeCreated(w, c)
+		return
+	}
 	ports := map[string]any{}
 	for _, p := range c.ports {
 		key := itoa(p.ContainerPort) + "/tcp"

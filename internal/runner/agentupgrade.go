@@ -70,6 +70,7 @@ func mutatingVerb(verb string) bool {
 	case "start", "stop", "restart",
 		images.VerbPull, images.VerbDeploy, images.VerbRollback, images.VerbRemove,
 		images.VerbStart, images.VerbStop, images.VerbRestart,
+		images.VerbRenew, images.VerbRenewUndo, images.VerbDropKept, edge.VerbRenew,
 		edge.VerbApply, edge.VerbStop, hostfiles.VerbApply, hostpolicy.Verb,
 		unusedimages.Remove:
 		return true

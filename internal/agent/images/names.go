@@ -31,6 +31,10 @@ const (
 	// "host" (v1.21 item 7), so a manual start or rollback can re-check
 	// host_network_projects.
 	LabelHostNetwork = "dev.deploybot.host_network"
+	// LabelRenewOf is the id of the container that container_renew replaced
+	// (agent-protocol v1.44). The helper reads it back to tell the original
+	// of an unfinished renewal from a leftover; it is never projected.
+	LabelRenewOf = "dev.deploybot.renew_of"
 	// Health policy labels (agent-protocol v1.9 item 3). Set only on a
 	// service whose on_unhealthy is not none. Values are decimal strings.
 	LabelOnUnhealthy       = "dev.deploybot.on_unhealthy"
@@ -105,6 +109,16 @@ func PrevName(project, entry string) (string, bool) {
 		return "", false
 	}
 	return base + "-prev", true
+}
+
+// ParkedName is <project>-<entry>-old, where a rollback and a renewal keep the
+// original until the other container runs.
+func ParkedName(project, entry string) (string, bool) {
+	base, ok := ContainerName(project, entry)
+	if !ok {
+		return "", false
+	}
+	return base + "-old", true
 }
 
 // NewSlot is the transient directory <project>-<entry>.new.

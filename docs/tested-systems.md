@@ -2,93 +2,86 @@
 
 Where Deploybot's host install was tested, with the exact versions, and what was not tested. Every result here was seen on a running virtual machine, not in a container. "Pass" means it worked as the [install guide](install.md) says, with no workaround.
 
-**Tested on 25 and 26 December 2026 (UTC)**, with the published bot-agent releases v0.2.25 and v0.2.26. Each one was an Azure virtual machine (2 cores, 4 GB) made from the publisher's own image, x86_64 or arm64 (`aarch64`). The server was v0.2.62 for the upgrades on x86_64 and v0.2.63 for everything on arm64.
+**Last tested on 31 December 2026 (UTC)**, with the published bot-agent v0.2.32 and server v0.2.78. SUSE, AlmaLinux and Ubuntu ran on six new Azure virtual machines (2 cores, 4 GB), made from the publisher's own images, one x86_64 and one arm64 (`aarch64`) for each system. Debian 13 on x86_64 is two AWS virtual machines that run real services; nothing was installed on them for this test, so its results come from what Deploybot recorded there. Debian on arm64 was last tested on 26 December 2026 with v0.2.26.
 
 ## Summary
 
-| System | Architecture | bot-agent v0.2.26 | How v0.2.26 got there |
-|---|---|---|---|
-| SUSE Linux Enterprise Server 16.0 | x86_64 | Pass | Installed with `install.sh` |
-| AlmaLinux 10.3 | x86_64 | Pass | Installed with `install.sh`; also upgraded from v0.2.25 in Deploybot |
-| Ubuntu 26.04.1 LTS | x86_64 | Pass | Upgraded from v0.2.25 in Deploybot |
-| Debian 13 (trixie) | x86_64 | Pass | Upgraded from v0.2.25 in Deploybot |
-| SUSE Linux Enterprise Server 16.0 | arm64 | Pass | Installed with `install.sh` |
-| AlmaLinux 10.3 | arm64 | Pass | Installed with `install.sh` |
-| Ubuntu 26.04.1 LTS | arm64 | Pass | Installed with `install.sh` |
-| Debian 13.8 (trixie) | arm64 | Pass | Installed with `install.sh` |
+| System | Architecture | bot-agent | Result | How this version got there |
+|---|---|---|---|---|
+| SUSE Linux Enterprise Server 16.0 | x86_64 | v0.2.32 | Pass | Installed with `install.sh`; also upgraded from v0.2.31 in Deploybot |
+| SUSE Linux Enterprise Server 16.0 | arm64 | v0.2.32 | Pass | The same |
+| AlmaLinux 10.3 | x86_64 | v0.2.32 | Pass | The same |
+| AlmaLinux 10.3 | arm64 | v0.2.32 | Pass | The same |
+| Ubuntu 26.04.1 LTS | x86_64 | v0.2.32 | Pass | The same |
+| Ubuntu 26.04.1 LTS | arm64 | v0.2.32 | Pass | The same |
+| Debian 13 (trixie) | x86_64 | v0.2.32 | Pass, fewer steps | Upgraded from v0.2.30 and v0.2.31 in Deploybot |
+| Debian 13.8 (trixie) | arm64 | v0.2.26 | Pass, fewer steps | Installed with `install.sh` |
 
-On SUSE and AlmaLinux use v0.2.26 or later: with SELinux on and Docker installed, v0.2.25 does not start there.
+On SUSE and AlmaLinux use v0.2.27 or later. With SELinux on and Docker installed, v0.2.25 does not start there, and with v0.2.26 the edge and mounted files do not work when Docker's SELinux support is on.
 
 ## The machines
 
-Apart from the kernel, the x86_64 and arm64 machines had the same versions. The Debian point release was read only on arm64 (13.8).
+Apart from the kernel, the x86_64 and arm64 machines had the same versions.
 
-| | SUSE Linux Enterprise Server 16.0 | AlmaLinux 10.3 | Ubuntu 26.04.1 LTS | Debian 13 |
+| | SUSE Linux Enterprise Server 16.0 | AlmaLinux 10.3 | Ubuntu 26.04.1 LTS | Debian 13 (note) |
 |---|---|---|---|---|
 | Kernel, x86_64 | 6.12.0-160000.42-azure | 6.12.0-264.24.1.el10_3 | 7.0.0-1024-azure | 6.12.122+deb13-cloud-amd64 |
 | Kernel, arm64 | 6.12.0-160000.42-default | 6.12.0-264.24.1.el10_3 | 7.0.0-1024-azure | 6.12.122+deb13-cloud-arm64 |
 | systemd | 257 | 257 | 259 | 257 |
 | SELinux | Enforcing | Enforcing | Not used | Not used |
+| Docker's SELinux support | On (SUSE's default) | Off (Docker's default), then on | Not used | Not used |
 | cgroup | v2 | v2 | v2 | v2 |
 | Main disk | btrfs | xfs | ext4 | ext4 |
 | Docker Engine | 29.7.2-ce (API 1.55) | 29.10.2 (API 1.57) | 29.1.3 (API 1.52) | 26.1.5 (API 1.45) |
 | Docker came from | SUSE's packages | Docker's CentOS repository | Ubuntu's `docker.io` package | Debian's `docker.io` package |
 
-## What was tested on x86_64
+Note: except for the x86_64 kernel, which is also the one on the AWS machines, the Debian column describes the test machines of December 26.
 
-Each cell names the bot-agent version that passed. "Not tested" means nobody tried it.
+## SUSE, AlmaLinux and Ubuntu with v0.2.32
 
-| Step | SUSE 16.0 | AlmaLinux 10.3 | Ubuntu 26.04.1 | Debian 13 |
-|---|---|---|---|---|
-| Bundle checksums, `install.sh check --runner` | v0.2.26 | v0.2.26 | v0.2.25 | v0.2.25 |
-| `install.sh install --runner`, dry run and real | v0.2.26 | v0.2.26 | v0.2.25 | v0.2.25 |
-| `install.sh enroll --approve`, the agent starts | v0.2.26 | v0.2.26 | v0.2.25 | v0.2.25 |
-| Approve in the console, the host shows online | v0.2.26 | v0.2.26 | v0.2.25 | v0.2.25 |
-| Deploy a container from Deploybot (nginx, with a port, a volume and a health check) | v0.2.26 | v0.2.26 | v0.2.25 | v0.2.25 |
-| The edge: turn it on, one web address answers, change a route | Not covered (note 4) | Not covered (note 4) | Not covered | Not covered |
-| Deploy a container with a mounted file, and read the file in it | Not covered (note 4) | Not covered (note 4) | Not covered | Not covered |
-| Upgrade from v0.2.25 to v0.2.26 started from Deploybot; the running container is not restarted | Not tested | v0.2.26 (note 1) | v0.2.26 | v0.2.26 |
-| Live host snapshot lists the right disks | v0.2.26 | v0.2.26 | v0.2.26 | v0.2.26 |
-| A program: start, status, port, logs, stop (note 2) | v0.2.26 | v0.2.26 | v0.2.26 | v0.2.26 |
-| Changes to a managed host config file (note 2) | v0.2.26 | v0.2.26 | Not tested | Test build only (note 3) |
+Every step passed on all three systems, on x86_64 and on arm64.
 
-1. v0.2.25 as released does not start on AlmaLinux. Before this upgrade it had been installed there with a test build of the installer that adds the SELinux rule.
-2. Tested by calling the root helper on the host, not from the console.
-3. Passed with the build of the change before its release, not with v0.2.26 itself. v0.2.25 also passed on Debian.
-4. Does not work with v0.2.26 when Docker's SELinux support is on: SELinux stops the container from reading the files. Seen for the edge on SUSE 16.0, and for both on an AlmaLinux 10.3 test machine ([spec](spec-selinux-mounts.md)).
+| Step | What was seen |
+|---|---|
+| Bundle checksums, `install.sh check --runner` | Both ok |
+| `install.sh install --runner`, dry run and real | Installed on a machine that never had Deploybot; on SUSE and AlmaLinux it loaded the SELinux rule |
+| `install.sh enroll --approve`, then approve in the console | The agent starts and the host shows online |
+| Deploy a container with a port, a volume, a health check and a mounted file (nginx) | Succeeded; the file has the right content in the container and over HTTP |
+| Turn on the edge | Started on the first try |
+| One web address for the container | Answers over HTTPS with a Let's Encrypt certificate; HTTP redirects to HTTPS |
+| Change a route | The changed option (`no_store_paths`) shows in the answer |
+| Live host snapshot | Lists the right disks, and no kernel mounts |
+| Upgrade from v0.2.31 to v0.2.32 started from Deploybot | Succeeded on all six, each in under 15 seconds; the container and the edge were not restarted |
+| A program: start, status, port, logs, stop (note 1) | All right |
+| Changes to a managed host config file, 7 cases (note 1) | All as expected: applied, refused by its check, rolled back, unchanged |
 
-SUSE and AlmaLinux had an earlier version on them. It was removed with `install.sh remove --purge --remove-workloads` before v0.2.26 was installed; Docker stayed. With v0.2.26, neither system logged an SELinux denial.
+1. Tested by calling the root helper on the host, not from the console.
 
-## What was tested on arm64
+On AlmaLinux the container and the edge were tested twice: with Docker as its packages set it up, and again after `"selinux-enabled": true` in `/etc/docker/daemon.json`, with both containers created anew. No SELinux denial was logged on SUSE or AlmaLinux.
 
-bot-agent v0.2.26, installed from nothing on four new machines.
+For the upgrade step, v0.2.31 was put on the machines with its own `install.sh upgrade --force` first.
 
-| Step | SUSE 16.0 | AlmaLinux 10.3 | Ubuntu 26.04.1 | Debian 13.8 |
-|---|---|---|---|---|
-| Bundle checksums, `install.sh check --runner` | Pass | Pass | Pass | Pass |
-| `install.sh install --runner`, dry run and real | Pass | Pass | Pass | Pass |
-| `install.sh enroll --approve`, the agent starts | Pass | Pass | Pass | Pass |
-| Approve in the console, the host shows online | Pass | Pass | Pass | Pass |
-| Deploy a container from Deploybot (nginx, with a port, a volume and a health check) | Pass | Pass | Pass | Pass |
-| The edge: turn it on, one web address answers, change a route | Not covered (note 4 above) | Not covered (note 4 above) | Not covered | Not covered |
-| Deploy a container with a mounted file, and read the file in it | Not covered (note 4 above) | Not covered (note 4 above) | Not covered | Not covered |
-| Upgrade from an older release started from Deploybot | Not tested | Not tested | Not tested | Not tested |
-| Live host snapshot lists the right disks | Pass | Pass | Pass | Pass |
-| A program: start, status, port, logs, stop (note 2 above) | Pass | Pass | Pass | Pass |
-| Changes to a managed host config file (note 2 above) | Pass | Pass | Pass | Pass |
+## Debian 13
 
-SUSE and AlmaLinux logged no SELinux denial.
+| Step | x86_64, on AWS | arm64, on Azure |
+|---|---|---|
+| Install from nothing, enrol, approve | v0.2.25 (December 25, on Azure) | v0.2.26 |
+| Deploy a container with a port and a health check | v0.2.32 | v0.2.26 |
+| The edge: on, with web addresses live | v0.2.32 | Not tested |
+| Change a route | Not tested with v0.2.32 | Not tested |
+| Deploy a container with a mounted file | Not tested | Not tested |
+| Upgrade started from Deploybot | To v0.2.32, from v0.2.30 and from v0.2.31 | Not tested |
+| Live host snapshot lists the right disks | v0.2.32 | v0.2.26 |
+| A program: start, status, port, logs, stop (note 1 above) | v0.2.26 | v0.2.26 |
+| Changes to a managed host config file (note 1 above) | A test build only | v0.2.26 |
 
 ## Not tested
 
 - **Amazon Linux:** not tested yet.
-- **An upgrade started from Deploybot** on any arm64 system, and on SUSE on x86_64.
 - **Red Hat Enterprise Linux, CentOS Stream, Rocky Linux and Fedora:** not tested. AlmaLinux is close to some of them, but its result is not a result for them.
 - **Other versions** of the four systems above.
-- **Installing v0.2.26 from nothing on Ubuntu and Debian on x86_64:** both were installed with v0.2.25 and then upgraded.
-- **Deploying a new container with v0.2.26 on Ubuntu and Debian on x86_64:** the container deployed with v0.2.25 kept running through the upgrade.
-- **Changes to a managed host config file with v0.2.26 on Ubuntu and Debian on x86_64:** not run on Ubuntu; on Debian only a test build was used.
-- **The edge, and files mounted into a container:** not covered on any system above. Run both steps with the next release, on every system.
+- **A mounted file on Debian 13**, and the edge on Debian 13 on arm64.
+- **A new install of v0.2.32 on Debian 13:** the x86_64 machines were upgraded to it.
 
 A system that is not listed may work if it meets [what the install guide needs](install.md#what-you-need), but we have not checked it.
 

@@ -39,6 +39,7 @@ func (a *agent) apply(cfg protocol.Config, services []protocol.Discovered) {
 		a.dockerPending = nil
 	}
 	a.mu.Unlock()
+	a.setLogLimits(clamped.LogLimits)
 	a.setActive(services)
 }
 
